@@ -16,12 +16,12 @@ import (
 	"github.com/OpenMinis/minis-rclone/tsnet"
 )
 
-// MinisRcloneSetSocks sets socks_proxy ("user:pass@host:port") for every
+// JeffLabRcloneSetSocks sets socks_proxy ("user:pass@host:port") for every
 // SFTP and FTP remote created from now on, or unsets it with "". A change
 // clears rclone's fs cache.
 //
-//export MinisRcloneSetSocks
-func MinisRcloneSetSocks(socks *C.char) *C.char {
+//export JeffLabRcloneSetSocks
+func JeffLabRcloneSetSocks(socks *C.char) *C.char {
 	changed, err := rcloneroute.SetSocks(C.GoString(socks), tsnet.Logf)
 	return tsResult(`{"changed":`+strconv.FormatBool(changed)+`}`, err)
 }
