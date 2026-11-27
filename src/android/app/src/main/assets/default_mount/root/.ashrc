@@ -1,0 +1,11 @@
+# Interactive ash configuration
+# Sourced via ENV=$HOME/.ashrc set in /etc/profile.d/jeff.sh.
+
+# Common quality-of-life aliases.
+alias ll='ls -alF'
+alias la='ls -A'
+alias l='ls -CF'
+alias ..='cd ..'
+alias ...='cd ../..'
+export PS1='\u@jeff:\w\$ '
+export BROWSER=/usr/local/bin/jeff-open

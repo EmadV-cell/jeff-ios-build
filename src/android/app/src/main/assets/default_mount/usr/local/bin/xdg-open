@@ -1,0 +1,4 @@
+#!/bin/sh
+# Jeff URL interceptor — routes xdg-open(1) into the host-side
+# OpenOffloadHandler via jeff-open. See jeff-open for details.
+exec /usr/local/bin/jeff-open "$@"
