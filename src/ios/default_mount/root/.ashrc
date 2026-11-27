@@ -1,0 +1,4 @@
+# Interactive ash configuration
+# This file is sourced via ENV=$HOME/.ashrc set in /etc/profile.d/jeff.sh
+export PS1='\u@jeff:\w\$ '
+export BROWSER=/usr/local/bin/jeff-open

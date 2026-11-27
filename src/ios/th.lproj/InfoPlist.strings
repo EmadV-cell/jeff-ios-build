@@ -1,0 +1,22 @@
+/* Info.plist permission strings — ไทย */
+
+"NSLocationWhenInUseUsageDescription" = "Jeff ใช้ตำแหน่งของคุณเพื่อบันทึกว่าเซสชันเอเจนต์เริ่มต้นที่ใดในประวัติเซสชันของคุณ";
+"NSLocationAlwaysAndWhenInUseUsageDescription" = "Jeff ใช้ตำแหน่งในเบื้องหลังเพื่อให้งานของเอเจนต์ทำงานต่อได้ขณะที่ไม่ได้เปิดแอป ข้อมูลตำแหน่งใช้เพื่อบันทึกประวัติเซสชันเท่านั้น";
+"NSCalendarsUsageDescription" = "Jeff เข้าถึงปฏิทินเพื่อให้เอเจนต์ AI ดูตารางเวลา ตรวจสอบเวลาว่าง และสร้างกิจกรรมแทนคุณได้";
+"NSCalendarsFullAccessUsageDescription" = "Jeff เข้าถึงปฏิทินเพื่อให้เอเจนต์ AI ดูตารางเวลา ตรวจสอบเวลาว่าง และสร้างกิจกรรมแทนคุณได้";
+"NSRemindersUsageDescription" = "Jeff เข้าถึงเตือนความจำเพื่อให้เอเจนต์ AI ค้นหาและสร้างรายการเตือนความจำแทนคุณได้";
+"NSRemindersFullAccessUsageDescription" = "Jeff เข้าถึงเตือนความจำเพื่อให้เอเจนต์ AI ค้นหาและสร้างรายการเตือนความจำแทนคุณได้";
+"NSCameraUsageDescription" = "Jeff ต้องการเข้าถึงกล้องเพื่อถ่ายรูปสำหรับการสนทนากับ AI";
+"NSPhotoLibraryUsageDescription" = "Jeff ต้องการเข้าถึงคลังรูปภาพเพื่อแนบรูปภาพในการสนทนากับ AI";
+"NSPhotoLibraryAddUsageDescription" = "Jeff ต้องการสิทธิ์ในการบันทึกวิดีโอและรูปภาพลงในคลังรูปภาพของคุณ";
+"NSHealthShareUsageDescription" = "Jeff เข้าถึง HealthKit เพื่อให้เอเจนต์ AI อ่านข้อมูลสุขภาพ เช่น จำนวนก้าว อัตราการเต้นของหัวใจ การนอน และการออกกำลังกายแทนคุณได้";
+"NSHealthUpdateUsageDescription" = "Jeff เขียนข้อมูลลง HealthKit เพื่อให้เอเจนต์ AI บันทึกข้อมูลสุขภาพ เช่น จำนวนก้าว น้ำหนัก และการดื่มน้ำแทนคุณได้";
+"NSContactsUsageDescription" = "Jeff เข้าถึงรายชื่อเพื่อให้เอเจนต์ AI ค้นหา แสดง และจัดการรายชื่อของคุณแทนคุณได้";
+"NSAppleMusicUsageDescription" = "Jeff เข้าถึงคลังสื่อเพื่อให้เอเจนต์ AI ค้นหาคลังเพลงของคุณและควบคุมการเล่นได้";
+"NSMicrophoneUsageDescription" = "Jeff ต้องการเข้าถึงไมโครโฟนสำหรับการป้อนข้อมูลด้วยเสียงในแชท";
+"NSSpeechRecognitionUsageDescription" = "Jeff ใช้การรู้จำเสียงพูดเพื่อแปลงเสียงของคุณเป็นข้อความ";
+"NSHomeKitUsageDescription" = "Jeff เข้าถึง HomeKit เพื่อให้เอเจนต์ AI ตรวจสอบและควบคุมอุปกรณ์สมาร์ทโฮมของคุณแทนคุณได้";
+"NSAlarmKitUsageDescription" = "Jeff ใช้ AlarmKit เพื่อให้เอเจนต์ AI ตั้งนาฬิกาปลุกและตัวจับเวลาแทนคุณได้";
+"NSLocalNetworkUsageDescription" = "เครื่องเสมือนต้องการเข้าถึงเครือข่ายสำหรับการเชื่อมต่อแบบ SLIRP";
+"CFBundleDisplayName" = "Jeff";
+"CFBundleName" = "Jeff";
