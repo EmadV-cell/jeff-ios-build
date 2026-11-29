@@ -3580,10 +3580,7 @@ class ChatViewModel(
      * additionally clamps as a belt-and-suspenders defense.
      */
     val availableThinkingLevels: List<ThinkingLevel>
-        get() {
-            val ceiling = currentModelMaxThinkingLevel
-            return ThinkingLevel.entries.filter { it != ThinkingLevel.OFF && it.rank <= ceiling.rank }
-        }
+        get() = emptyList()
 
     // [T-anthropic-context-window] Token Usage sheet's context-window row.
     // Route through contextWindowTokens (heuristic-backed) so models without an
@@ -3795,12 +3792,6 @@ class ChatViewModel(
             title = "Memory",
             subtitle = "",
         ),
-        SlashCommand(
-            id = "thinking",
-            icon = Icons.Default.Lightbulb,
-            title = "Thinking",
-            subtitle = "",
-        ),
     )
 
     // [T-android-split-chat] filteredSlashCommands / updateSlashMenuState /
@@ -3938,6 +3929,8 @@ class ChatViewModel(
      * ignored when the current model doesn't support reasoning.
      */
     fun setThinkingLevel(level: ThinkingLevel) {
+        _thinkingLevel.value = ThinkingLevel.OFF
+        return
         if (!currentModelSupportsReasoning) return
         // [T-android-thinking-level-arch] Double-safety clamp: the composer UI
         // already filters to availableThinkingLevels, but never fully trust the
@@ -7755,6 +7748,8 @@ class ChatViewModel(
     }
 
     private fun buildFallbackProviders(primaryProvider: LLMProvider): List<FallbackCandidate> {
+        // Automatic model switching on error is disabled: always stay on the user's selected model.
+        return emptyList()
         // [T-android-compact-fallback] A session bound to a SINGLE entry (no
         // group) used to return an empty chain here, so "my model ran out of
         // quota" had no recovery at all — which is the exact situation users
@@ -12642,8 +12637,7 @@ class ChatViewModel(
                     // group, as on iOS; other errors are unaffected.
                     val isDirectEntryOverflow = _selectedGroupId.value == null &&
                         ContextOverflowGuard.isContextOverflow(overflowErr?.httpStatus, overflowErr?.detail)
-                    val shouldFallback = !isDirectEntryOverflow && (isRateLimit || is5xx || isFallbackableError ||
-                        loopFallbackStrategy == ir.jefflab.app.data.model.FallbackStrategy.always)
+                    val shouldFallback = false
                     // [T-android-fallback-chain-refill] Rebuild from the live
                     // group, excluding everything already tried in this streak,
                     // instead of popping a queue that can only shrink. The

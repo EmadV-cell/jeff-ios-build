@@ -565,6 +565,12 @@ fun AppNavigation(
     val jeffAuthGateState = JeffLabAuthManager.state.collectAsState().value
     androidx.compose.runtime.LaunchedEffect(Unit) {
         JeffLabAuthManager.syncAndProvision(jeffNavContext, providerRepository)
+        while (true) {
+            kotlinx.coroutines.delay(20_000L)
+            if (JeffLabAuthManager.state.value.authenticated) {
+                JeffLabAuthManager.syncAndProvision(jeffNavContext, providerRepository, silent = true)
+            }
+        }
     }
     if (!jeffAuthGateState.authenticated) {
         val showStartupGate = !jeffAuthGateState.initialized ||

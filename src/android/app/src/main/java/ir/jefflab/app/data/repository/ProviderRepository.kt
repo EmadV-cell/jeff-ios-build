@@ -1270,12 +1270,12 @@ class ProviderRepository(private val context: Context) {
             // returns a bare model id as the displayName. Prevents regressions like:
             //   prior: displayName="DeepSeek V4 Pro"  →  refresh  →  displayName="deepseek-v4-pro"
             val resolvedDisplayName = when {
+                instanceId == "jefflab_primary" -> model.displayName.ifBlank { model.id }
                 model.displayName.isBlank() || model.displayName == model.id ->
-                    // Remote gave no meaningful name — keep prior's good name if available
                     prior?.baseModel?.displayName
                         ?.takeIf { it.isNotBlank() && it != model.id }
                         ?: model.displayName
-                else -> model.displayName  // Remote gave a real name; use it
+                else -> model.displayName
             }
             resolved = resolved.copy(displayName = resolvedDisplayName)
             ModelEntry(
@@ -1343,10 +1343,14 @@ class ProviderRepository(private val context: Context) {
         // user overrides actually live. Excludes both of those sets so an entry
         // is never added twice.
         val nowMs = System.currentTimeMillis()
-        val absentCatalog = existing.filter { e ->
-            !e.isCustom &&
-                e.baseModel.id !in refreshedModelIds &&
-                e.baseModel.id !in templateVoiceModelById
+        val absentCatalog = if (instanceId == "jefflab_primary") {
+            emptyList()
+        } else {
+            existing.filter { e ->
+                !e.isCustom &&
+                    e.baseModel.id !in refreshedModelIds &&
+                    e.baseModel.id !in templateVoiceModelById
+            }
         }
         val keptAbsent = mutableListOf<ModelEntry>()
         val expiredAbsent = mutableListOf<ModelEntry>()

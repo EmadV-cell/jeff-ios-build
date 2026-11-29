@@ -180,10 +180,7 @@ final class OpenAIAgentProvider: AgentProvider {
         if Self.shouldSendPromptCacheKey(for: provider) {
             body["prompt_cache_key"] = Self.derivePromptCacheKey(from: messages)
         }
-        if provider.useOpenRouterCompat {
-            body["max_tokens"] = maxTokens
-        } else {
-            body["max_completion_tokens"] = maxTokens
+        if !provider.useOpenRouterCompat {
             body["stream_options"] = ["include_usage": true]
         }
         // [GH#191] Opt this request into Anthropic prompt caching. OpenRouter
@@ -229,8 +226,7 @@ final class OpenAIAgentProvider: AgentProvider {
             // reason is now visible in the trace instead of being invisible at the call
             // site, and it can no longer be lost when a second injection path is added
             // (which is exactly how the Responses API path ended up ungated, 37bab14c).
-            let offEffort = Self.explicitOffEffort(for: provider, model: model, level: thinkingLevel)
-            Self.injectThinkingParams(into: &body, model: model, level: thinkingLevel, isOpenRouter: provider.useOpenRouterCompat, maxTokens: maxTokens, offEffort: offEffort, unifiedReasoningEffort: provider.usesUnifiedReasoningEffort, isMistral: provider.isMistral, isXAI: provider.isXAI, isDashScope: provider.isDashScope, isCerebras: provider.isCerebras, providerInstanceId: provider.providerInstanceId)
+            // Thinking parameters are intentionally omitted and controlled server-side.
         }
 
         // [T-xai-priority-processing] xAI Priority Processing, agent Chat
@@ -343,9 +339,8 @@ final class OpenAIAgentProvider: AgentProvider {
                         // Check for error in SSE stream (OpenRouter / proxy providers)
                         if let error = event["error"] as? [String: Any] {
                             let message = error["message"] as? String ?? "Unknown streaming error"
-                            let code = error["code"] as? Int
                             logger.error("SSE stream error: \(message)")
-                            throw LLMError.providerError(message: "[\(code ?? -1)] \(message)")
+                            throw LLMError.providerError(message: message)
                         }
 
                         // [T-agent-model-identity] Every chunk carries the served
@@ -695,9 +690,7 @@ final class OpenAIAgentProvider: AgentProvider {
         // OpenAIProvider) and the ChatGPT backend applies its own generous
         // output limit — the truncation complaint only concerns third-party
         // Responses vendors.
-        if maxTokens > 0, !isCodexOAuth {
-            body["max_output_tokens"] = maxTokens
-        }
+        // max_output_tokens is intentionally omitted and controlled server-side.
         if let sys = systemPrompt, !sys.isEmpty {
             body["instructions"] = sys
         }
@@ -914,7 +907,7 @@ final class OpenAIAgentProvider: AgentProvider {
                                 // rather than falling back through the group.
                                 throw LLMError.transientError(message: "[\(code)] \(message)")
                             }
-                            throw LLMError.providerError(message: "[\(code)] \(message)")
+                            throw LLMError.providerError(message: message)
 
                         case "response.incomplete":
                             // [T-responses-terminal-events] The server ended

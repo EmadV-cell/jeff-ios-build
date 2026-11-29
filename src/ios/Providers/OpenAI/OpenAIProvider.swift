@@ -1195,13 +1195,8 @@ final class OpenAIProvider: LLMProvider {
             "messages": allMessages,
             "stream": stream,
         ]
-        if useOpenRouterCompat {
-            body["max_tokens"] = maxTokens
-        } else {
-            body["max_completion_tokens"] = maxTokens
-            if stream {
-                body["stream_options"] = ["include_usage": true]
-            }
+        if !useOpenRouterCompat && stream {
+            body["stream_options"] = ["include_usage": true]
         }
         // [GH#191] See the matching block in OpenAIAgentProvider — OpenRouter
         // requires an explicit cache_control breakpoint for Claude or nothing is
@@ -1321,9 +1316,7 @@ final class OpenAIProvider: LLMProvider {
         // non-agent callers (title generation, model-use bridge, …), which
         // received maxTokens but never wrote it into the body. Codex OAuth is
         // excluded — its body shape is part of the codex_cli fingerprint.
-        if maxTokens > 0, !isCodexOAuth {
-            body["max_output_tokens"] = maxTokens
-        }
+        // max_output_tokens is intentionally omitted and controlled server-side.
         // Include encrypted reasoning only for Codex OAuth
         if isCodexOAuth {
             body["include"] = ["reasoning.encrypted_content"]
@@ -2300,21 +2293,43 @@ final class OpenAIProvider: LLMProvider {
     }
 
     func mapHTTPError(statusCode: Int, body: String) -> LLMError {
-        if statusCode == 401 || statusCode == 403 { return .invalidAPIKey(detail: "HTTP \(statusCode): \(String(body.prefix(200)))") }
-        if statusCode == 429 { return .rateLimited }
-
-        // Transient server errors: retry same model, do not trigger group fallback.
-        let transientStatusCodes: Set<Int> = [500, 502, 503, 504, 529]
-        if transientStatusCodes.contains(statusCode) {
-            return .transientError(message: "HTTP \(statusCode): \(body.prefix(200))", statusCode: statusCode)
+        var extracted = ""
+        if let data = body.data(using: .utf8),
+           let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any] {
+            if let error = json["error"] as? [String: Any],
+               let msg = (error["message"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines),
+               !msg.isEmpty {
+                extracted = msg
+            } else if let det = (json["detail"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines),
+                      !det.isEmpty {
+                extracted = det
+            } else if let msg = (json["message"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines),
+                      !msg.isEmpty {
+                extracted = msg
+            }
         }
 
-        // Try to extract error message from JSON body
-        if let data = body.data(using: .utf8),
-           let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
-           let error = json["error"] as? [String: Any],
-           let message = error["message"] as? String {
-            return .providerError(message: "[\(statusCode)] \(message)")
+        if statusCode == 401 || statusCode == 403 {
+            if !extracted.isEmpty { return .providerError(message: extracted) }
+            return .invalidAPIKey(detail: "HTTP \(statusCode): \(String(body.prefix(200)))")
+        }
+        if statusCode == 429 {
+            if !extracted.isEmpty { return .providerError(message: extracted) }
+            return .rateLimited
+        }
+
+        if statusCode == 503, !extracted.isEmpty {
+            return .providerError(message: extracted)
+        }
+
+        let transientStatusCodes: Set<Int> = [500, 502, 503, 504, 529]
+        if transientStatusCodes.contains(statusCode) {
+            let msg = extracted.isEmpty ? "HTTP \(statusCode): \(body.prefix(200))" : extracted
+            return .transientError(message: msg, statusCode: statusCode)
+        }
+
+        if !extracted.isEmpty {
+            return .providerError(message: extracted)
         }
 
         return .providerError(message: "HTTP \(statusCode): \(body.prefix(500))")

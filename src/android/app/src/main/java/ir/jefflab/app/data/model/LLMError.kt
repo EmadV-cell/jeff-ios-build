@@ -14,7 +14,7 @@ sealed class LLMError(message: String, cause: Throwable? = null) : Exception(mes
      * an HTML body stopped triggering group fallback.
      */
     class ProviderError(val detail: String, val httpStatus: Int? = null) :
-        LLMError("Provider error: $detail")
+        LLMError(detail)
     class DecodingError(cause: Throwable) : LLMError("Decoding error: ${cause.message}", cause)
     class RateLimited : LLMError("Rate limited — please try again later")
     /**
@@ -27,7 +27,7 @@ sealed class LLMError(message: String, cause: Throwable? = null) : Exception(mes
      * a reason to switch models (a switch that could not possibly help).
      */
     class TransientError(val detail: String, val httpStatus: Int? = null) :
-        LLMError("Transient error: $detail")
+        LLMError(detail)
     /**
      * [T-android-tls-trust-error] The server's certificate was rejected
      * (ir.jefflab.app.provider.TlsFailure). Not retryable - the same
@@ -97,7 +97,7 @@ sealed class LLMError(message: String, cause: Throwable? = null) : Exception(mes
         get() = when (this) {
             is RateLimited -> "Rate limited"
             is InvalidApiKey -> "Invalid API key"
-            is ProviderError -> "Provider error"
+            is ProviderError -> detail.take(80)
             is TransientError -> "Transient error"
             is NetworkError -> "Network error"
             is CertificateError -> "Certificate not trusted ($host)"

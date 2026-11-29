@@ -42,29 +42,8 @@ enum ModelGroupRouter {
         currentEntryId: String,
         store: ProviderConfigStore
     ) -> String? {
-        let available = availableEntryIds(group: group, store: store)
-        logger.info("🔀ROUTE nextFallback current=\(currentEntryId) available=\(available)")
-        guard let currentIdx = available.firstIndex(of: currentEntryId) else {
-            // Current entry not found in available list — try first available
-            logger.warning("🔀ROUTE nextFallback: current entry not in available list, falling back to first=\(available.first ?? "nil")")
-            return available.first
-        }
-
-        // Try remaining entries after current, then wrap around to entries before current.
-        // This ensures each reasoning turn can cycle through all providers exactly once.
-        let remaining = available[(currentIdx + 1)...]
-        if let next = remaining.first {
-            logger.info("🔀ROUTE nextFallback: currentIdx=\(currentIdx) → next=\(next)")
-            return next
-        }
-
-        let before = available[..<currentIdx]
-        if let wrapped = before.first {
-            logger.info("🔀ROUTE nextFallback: wrap-around → \(wrapped)")
-            return wrapped
-        }
-
-        logger.info("🔀ROUTE nextFallback: no more entries (single entry group)")
+        // Automatic model switching on error is disabled: always stay on the user's selected model.
+        let _ = (group, currentEntryId, store)
         return nil
     }
 

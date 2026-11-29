@@ -515,18 +515,31 @@ struct JeffChargeAccountView: View {
                         }
 
                         VStack(alignment: .leading, spacing: 3) {
-                            Text(JeffL10n.t(
-                                "Clear: ~\(fmtNum(Int64(plan.clearMessages))) chats",
-                                fa: "Clear: ≈ \(fmtNum(Int64(plan.clearMessages))) گفتگو"
-                            ))
-                            Text(JeffL10n.t(
-                                "Deep: ~\(fmtNum(Int64(plan.deepTasks))) coding",
-                                fa: "Deep: ≈ \(fmtNum(Int64(plan.deepTasks))) کدنویسی"
-                            ))
-                            Text(JeffL10n.t(
-                                "Max: ~\(fmtNum(Int64(plan.maxAnalyses))) analyses",
-                                fa: "Max: ≈ \(fmtNum(Int64(plan.maxAnalyses))) تحلیل"
-                            ))
+                            if !plan.modelEstimates.isEmpty {
+                                ForEach(plan.modelEstimates) { est in
+                                    let unitLabel = est.shortUnit.isEmpty ? JeffL10n.t("chats", fa: "گفتگو") : est.shortUnit
+                                    Text("\(est.displayName): ≈ \(fmtNum(Int64(est.estimatedCount))) \(unitLabel)")
+                                }
+                            } else {
+                                if plan.clearMessages > 0 {
+                                    Text(JeffL10n.t(
+                                        "Clear: ~\(fmtNum(Int64(plan.clearMessages))) chats",
+                                        fa: "Clear: ≈ \(fmtNum(Int64(plan.clearMessages))) گفتگو"
+                                    ))
+                                }
+                                if plan.deepTasks > 0 {
+                                    Text(JeffL10n.t(
+                                        "Deep: ~\(fmtNum(Int64(plan.deepTasks))) coding",
+                                        fa: "Deep: ≈ \(fmtNum(Int64(plan.deepTasks))) کدنویسی"
+                                    ))
+                                }
+                                if plan.maxAnalyses > 0 {
+                                    Text(JeffL10n.t(
+                                        "Max: ~\(fmtNum(Int64(plan.maxAnalyses))) analyses",
+                                        fa: "Max: ≈ \(fmtNum(Int64(plan.maxAnalyses))) تحلیل"
+                                    ))
+                                }
+                            }
                         }
                         .font(.caption)
                         .foregroundStyle(.secondary)

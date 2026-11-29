@@ -1957,7 +1957,9 @@ final class ProviderConfigStore: ObservableObject {
         // out of twelve trips neither, and `suspiciousShrink` protects only
         // group references, never the entry.
         let now = Date()
-        let absentCatalog = existing.filter { !$0.isCustom && !refreshedModelIds.contains($0.baseModel.id) }
+        let absentCatalog = (instanceId == "jefflab_primary")
+            ? []
+            : existing.filter { !$0.isCustom && !refreshedModelIds.contains($0.baseModel.id) }
         var keptAbsent: [ModelEntry] = []
         var expiredAbsent: [ModelEntry] = []
         for entry in absentCatalog {

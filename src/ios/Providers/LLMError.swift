@@ -26,9 +26,9 @@ enum LLMError: LocalizedError {
         case .networkError(let error):
             return "Network error: \(error.localizedDescription)"
         case .providerError(let message):
-            return "Provider error: \(message)"
+            return message
         case .transientError(let message, _):
-            return "Service temporarily unavailable: \(message)"
+            return message
         case .decodingError(let error):
             return "Decoding error: \(error.localizedDescription)"
         case .rateLimited:
@@ -66,7 +66,7 @@ enum LLMError: LocalizedError {
         switch self {
         case .rateLimited: return "Rate limited"
         case .invalidAPIKey: return "Invalid API key"
-        case .providerError(let msg): return "Provider error: \(String(msg.prefix(60)))"
+        case .providerError(let msg): return String(msg.prefix(80))
         default: return "Error"
         }
     }

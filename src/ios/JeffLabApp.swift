@@ -253,6 +253,18 @@ struct JeffLabApp: App {
             }
             .task {
                 await JeffLabAuthManager.shared.syncAndProvision()
+                while !Task.isCancelled {
+                    try? await Task.sleep(nanoseconds: 20_000_000_000)
+                    guard !Task.isCancelled else { break }
+                    if JeffLabAuthManager.shared.authenticated {
+                        await JeffLabAuthManager.shared.syncAndProvision(silent: true)
+                    }
+                }
+            }
+            .onReceive(NotificationCenter.default.publisher(for: UIApplication.willEnterForegroundNotification)) { _ in
+                if JeffLabAuthManager.shared.authenticated {
+                    Task { await JeffLabAuthManager.shared.syncAndProvision(silent: true) }
+                }
             }
                 .onReceive(SessionLockStore.shared.$appIsLocked) { locked in
                     guard !locked, let url = pendingURLWhileLocked else { return }

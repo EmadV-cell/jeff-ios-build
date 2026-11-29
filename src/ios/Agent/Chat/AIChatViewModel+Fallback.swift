@@ -342,99 +342,17 @@ extension AIChatViewModel {
                 }
                 return stream
             } catch let error as LLMError where error.isFallbackable {
-                // Provider-level error (rate limit, invalid key, provider rejection):
-                // immediately try next model in group without retry countdown.
-                logger.error("🔀ROUTE entry=\(currentEntryId ?? "nil") fallbackable error: \(error.localizedDescription)")
-                if let eid = currentEntryId, let entry = ProviderConfigStore.shared.entry(for: eid) {
-                    let inst = ProviderConfigStore.shared.instance(for: entry.providerInstanceId)?.label ?? entry.model.provider
-                    fallbackReasons.append((model: entry.model.displayName, instance: inst, reason: error.fallbackReason))
-                }
-
-                let gid = activeGroupId
-                let eid = currentEntryId
-                guard let groupId = gid,
-                      let currentEid = eid,
-                      let group = ProviderConfigStore.shared.group(for: groupId) else {
-                    logger.error("🔀ROUTE no group context, re-throwing. groupId=\(gid ?? "nil") entryId=\(eid ?? "nil")")
-                    throw error
-                }
-
-                let nextEntryId = ModelGroupRouter.nextFallback(
-                    group: group, currentEntryId: currentEid, store: ProviderConfigStore.shared
-                )
-                logger.info("🔀ROUTE nextFallback returned: \(nextEntryId ?? "nil")")
-
-                guard let nextEntryId,
-                      !triedEntries.contains(nextEntryId),
-                      let nextEntry = ProviderConfigStore.shared.entry(for: nextEntryId) else {
-                    logger.error("🔀ROUTE exhausted: nextEntryId=\(nextEntryId ?? "nil") alreadyTried=\(nextEntryId.map { triedEntries.contains($0) } ?? false)")
-                    let skipped = ModelGroupRouter.unavailableMembers(group: group, store: ProviderConfigStore.shared)
-                    fallbackReasons.append(contentsOf: skipped)
-                    throw groupExhaustedError(fallbackTrail: fallbackReasons, finalError: error)
-                }
-
-                logger.info("🔀ROUTE advancing: \(currentEid) → \(nextEntryId) (model=\(nextEntry.model.id) instance=\(nextEntry.providerInstanceId))")
-                triedEntries.insert(nextEntryId)
-                currentEntryId = nextEntryId
-                currentProvider = await makeAgentProvider(for: nextEntry)
-                // Rebuild system prompt for the new model's capabilities
-                var rebuiltPrompt = baseSystemPrompt
-                if let capFragment = nextEntry.model.capabilityPromptFragment {
-                    rebuiltPrompt += "\n\n" + capFragment
-                }
-                if let behaviorFragment = nextEntry.model.agentBehaviorPromptFragment {
-                    rebuiltPrompt += "\n\n" + behaviorFragment
-                }
-                currentSystemPrompt = rebuiltPrompt
-                // continue loop — will try next entry immediately
+                // Automatic model switching on error is disabled — surface the exact server error directly.
+                logger.error("🔀ROUTE entry=\(currentEntryId ?? "nil") error (auto-fallback disabled): \(error.localizedDescription)")
+                throw error
             } catch {
                 // Check if group uses "always" fallback strategy — if so, treat all
                 // errors as immediately fallbackable (skip auto-retry on current model).
                 let groupFallbackStrategy = activeGroupId
                     .flatMap { ProviderConfigStore.shared.group(for: $0) }?.fallbackStrategy ?? .limited
                 if groupFallbackStrategy == .always {
-                    logger.error("🔀ROUTE entry=\(currentEntryId ?? "nil") always-strategy, immediate fallback for: \(error.localizedDescription)")
-                    if let eid = currentEntryId, let entry = ProviderConfigStore.shared.entry(for: eid) {
-                        let inst = ProviderConfigStore.shared.instance(for: entry.providerInstanceId)?.label ?? entry.model.provider
-                        fallbackReasons.append((model: entry.model.displayName, instance: inst, reason: (error as? LLMError)?.fallbackReason ?? AppLocalized("Error")))
-                    }
-
-                    let gid = activeGroupId
-                    let eid = currentEntryId
-                    guard let groupId = gid,
-                          let currentEid = eid,
-                          let group = ProviderConfigStore.shared.group(for: groupId) else {
-                        logger.error("🔀ROUTE no group context (always), re-throwing. groupId=\(gid ?? "nil") entryId=\(eid ?? "nil")")
-                        throw error
-                    }
-
-                    let nextEntryId = ModelGroupRouter.nextFallback(
-                        group: group, currentEntryId: currentEid, store: ProviderConfigStore.shared
-                    )
-                    logger.info("🔀ROUTE always-strategy nextFallback returned: \(nextEntryId ?? "nil")")
-
-                    guard let nextEntryId,
-                          !triedEntries.contains(nextEntryId),
-                          let nextEntry = ProviderConfigStore.shared.entry(for: nextEntryId) else {
-                        logger.error("🔀ROUTE always-strategy exhausted: nextEntryId=\(nextEntryId ?? "nil") alreadyTried=\(nextEntryId.map { triedEntries.contains($0) } ?? false)")
-                        let skipped = ModelGroupRouter.unavailableMembers(group: group, store: ProviderConfigStore.shared)
-                        fallbackReasons.append(contentsOf: skipped)
-                        throw groupExhaustedError(fallbackTrail: fallbackReasons, finalError: error)
-                    }
-
-                    logger.info("🔀ROUTE always-strategy advancing: \(currentEid) → \(nextEntryId) (model=\(nextEntry.model.id) instance=\(nextEntry.providerInstanceId))")
-                    triedEntries.insert(nextEntryId)
-                    currentEntryId = nextEntryId
-                    currentProvider = await makeAgentProvider(for: nextEntry)
-                    var rebuiltPrompt = baseSystemPrompt
-                    if let capFragment = nextEntry.model.capabilityPromptFragment {
-                        rebuiltPrompt += "\n\n" + capFragment
-                    }
-                    if let behaviorFragment = nextEntry.model.agentBehaviorPromptFragment {
-                        rebuiltPrompt += "\n\n" + behaviorFragment
-                    }
-                    currentSystemPrompt = rebuiltPrompt
-                    continue
+                    logger.error("🔀ROUTE entry=\(currentEntryId ?? "nil") error (always-fallback disabled): \(error.localizedDescription)")
+                    throw error
                 }
 
                 // Network error, unknown error, etc.: use auto-retry with countdown
@@ -491,49 +409,9 @@ extension AIChatViewModel {
                     }
                     return stream
                 } catch {
-                    // Auto-retry exhausted — attempt group fallback
-                    logger.error("🔀ROUTE auto-retry exhausted for entry=\(currentEntryId ?? "nil"), attempting group fallback")
-                    if let eid = currentEntryId, let entry = ProviderConfigStore.shared.entry(for: eid) {
-                        let inst = ProviderConfigStore.shared.instance(for: entry.providerInstanceId)?.label ?? entry.model.provider
-                        fallbackReasons.append((model: entry.model.displayName, instance: inst, reason: AppLocalized("Retries exhausted")))
-                    }
-
-                    let gid = activeGroupId
-                    let eid = currentEntryId
-                    guard let groupId = gid,
-                          let currentEid = eid,
-                          let group = ProviderConfigStore.shared.group(for: groupId) else {
-                        logger.error("🔀ROUTE no group context after retry exhaustion, re-throwing. groupId=\(gid ?? "nil") entryId=\(eid ?? "nil")")
-                        throw error
-                    }
-
-                    let nextEntryId = ModelGroupRouter.nextFallback(
-                        group: group, currentEntryId: currentEid, store: ProviderConfigStore.shared
-                    )
-                    logger.info("🔀ROUTE after retry exhaustion, nextFallback returned: \(nextEntryId ?? "nil")")
-
-                    guard let nextEntryId,
-                          !triedEntries.contains(nextEntryId),
-                          let nextEntry = ProviderConfigStore.shared.entry(for: nextEntryId) else {
-                        logger.error("🔀ROUTE exhausted all entries after retry: nextEntryId=\(nextEntryId ?? "nil") alreadyTried=\(nextEntryId.map { triedEntries.contains($0) } ?? false)")
-                        let skipped = ModelGroupRouter.unavailableMembers(group: group, store: ProviderConfigStore.shared)
-                        fallbackReasons.append(contentsOf: skipped)
-                        throw groupExhaustedError(fallbackTrail: fallbackReasons, finalError: error)
-                    }
-
-                    logger.info("🔀ROUTE after retry exhaustion, advancing: \(currentEid) → \(nextEntryId) (model=\(nextEntry.model.id) instance=\(nextEntry.providerInstanceId))")
-                    triedEntries.insert(nextEntryId)
-                    currentEntryId = nextEntryId
-                    currentProvider = await makeAgentProvider(for: nextEntry)
-                    var rebuiltPrompt = baseSystemPrompt
-                    if let capFragment = nextEntry.model.capabilityPromptFragment {
-                        rebuiltPrompt += "\n\n" + capFragment
-                    }
-                    if let behaviorFragment = nextEntry.model.agentBehaviorPromptFragment {
-                        rebuiltPrompt += "\n\n" + behaviorFragment
-                    }
-                    currentSystemPrompt = rebuiltPrompt
-                    // continue loop — will try next entry
+                    // Auto-retry exhausted — do not switch models, surface the exact error directly.
+                    logger.error("🔀ROUTE auto-retry exhausted for entry=\(currentEntryId ?? "nil") (auto-fallback disabled): \(error.localizedDescription)")
+                    throw error
                 }
             }
         }

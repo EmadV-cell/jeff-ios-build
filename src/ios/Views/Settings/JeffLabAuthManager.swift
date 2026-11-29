@@ -399,7 +399,7 @@ final class JeffLabAuthManager: ObservableObject {
 
     // ─── 6. Bootstrap Sync & Auto-Provisioning ────────────────────────────────
     @discardableResult
-    func syncAndProvision() async -> Bool {
+    func syncAndProvision(silent: Bool = false) async -> Bool {
         let savedToken = sessionToken
         if savedToken.isEmpty {
             initialized = true
@@ -411,12 +411,14 @@ final class JeffLabAuthManager: ObservableObject {
             return false
         }
 
-        initialized = true
-        hasSavedSession = true
-        loading = true
-        lastError = nil
-        startupErrorType = .none
-        startupErrorMessage = nil
+        if !silent {
+            initialized = true
+            hasSavedSession = true
+            loading = true
+            lastError = nil
+            startupErrorType = .none
+            startupErrorMessage = nil
+        }
 
         do {
             let req = try makeJSONRequest(path: "/api/v1/jeffgram/bootstrap", method: "GET", bearer: savedToken)
@@ -441,22 +443,26 @@ final class JeffLabAuthManager: ObservableObject {
             }
 
             guard (200...299).contains(code), let json = obj else {
-                let detail = obj?["detail"] as? String
-                let (errType, errMsg) = classifyHttpStatus(code, detail: detail)
-                loading = false
-                lastError = errMsg
-                startupErrorType = errType
-                startupErrorMessage = errMsg
+                if !silent {
+                    let detail = obj?["detail"] as? String
+                    let (errType, errMsg) = classifyHttpStatus(code, detail: detail)
+                    loading = false
+                    lastError = errMsg
+                    startupErrorType = errType
+                    startupErrorMessage = errMsg
+                }
                 return false
             }
 
             return await applyBootstrap(json)
         } catch {
-            let (errType, errMsg) = classifyError(error)
-            loading = false
-            lastError = errMsg
-            startupErrorType = errType
-            startupErrorMessage = errMsg
+            if !silent {
+                let (errType, errMsg) = classifyError(error)
+                loading = false
+                lastError = errMsg
+                startupErrorType = errType
+                startupErrorMessage = errMsg
+            }
             return false
         }
     }
@@ -582,7 +588,12 @@ final class JeffLabAuthManager: ObservableObject {
                 guard let id = (item["id"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines), !id.isEmpty else {
                     return nil
                 }
-                return JeffRemoteModel(id: id, name: id)
+                let disp = ((item["display_name"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines)).flatMap { $0.isEmpty ? nil : $0 }
+                    ?? ((item["name"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines)).flatMap { $0.isEmpty ? nil : $0 }
+                    ?? id
+                let ctx = (item["context_length"] as? NSNumber)?.intValue ?? (item["context_window"] as? NSNumber)?.intValue
+                let maxOut = (item["max_output_tokens"] as? NSNumber)?.intValue ?? (item["max_tokens"] as? NSNumber)?.intValue
+                return JeffRemoteModel(id: id, name: disp, contextLength: ctx, maxOutputTokens: maxOut)
             }
         } catch {
             return []
@@ -601,12 +612,6 @@ final class JeffLabAuthManager: ObservableObject {
                 order.append(m.id)
                 byId[m.id] = m
             }
-        }
-        if order.isEmpty {
-            return [
-                JeffRemoteModel(id: "jeff-2.0", name: "Jeff 2.0", contextLength: 200_000, maxOutputTokens: 32_768),
-                JeffRemoteModel(id: "jeff-1.0-deep", name: "Jeff 1.0 Deep", contextLength: 128_000, maxOutputTokens: 16_384),
-            ]
         }
         return order.compactMap { byId[$0] }
     }
@@ -661,20 +666,22 @@ final class JeffLabAuthManager: ObservableObject {
             .filter { $0.providerInstanceId == JEFF_PROVIDER_ID }
             .map(\.id)
 
+        let targetGroup = ModelGroup(
+            id: JEFF_DEFAULT_GROUP_ID,
+            name: "Jeff",
+            memberEntryIds: entryIds,
+            strategy: .fallback,
+            fallbackStrategy: .limited
+        )
         if !entryIds.isEmpty {
-            let targetGroup = ModelGroup(
-                id: JEFF_DEFAULT_GROUP_ID,
-                name: "Jeff",
-                memberEntryIds: entryIds,
-                strategy: .fallback,
-                fallbackStrategy: .limited
-            )
             if store.config.modelGroups.contains(where: { $0.id == JEFF_DEFAULT_GROUP_ID }) {
                 store.updateGroup(targetGroup, orderReason: "jeff-sync")
             } else {
                 store.addGroup(targetGroup)
             }
             store.defaultPrimaryGroupId = JEFF_DEFAULT_GROUP_ID
+        } else if store.config.modelGroups.contains(where: { $0.id == JEFF_DEFAULT_GROUP_ID }) {
+            store.updateGroup(targetGroup, orderReason: "jeff-sync")
         }
     }
 
@@ -777,6 +784,19 @@ final class JeffLabAuthManager: ObservableObject {
             let rawPlans = obj["subscription_plans"] as? [[String: Any]] ?? []
             let plans: [JeffPricingPlan] = rawPlans.map { p in
                 let est = p["estimates"] as? [String: Any] ?? [:]
+                let rawDynModels = est["models"] as? [[String: Any]] ?? []
+                let dynEstimates: [JeffPlanModelEstimate] = rawDynModels.compactMap { mo in
+                    guard let mk = (mo["model_key"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines), !mk.isEmpty else {
+                        return nil
+                    }
+                    let dn = ((mo["display_name"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines)).flatMap { $0.isEmpty ? nil : $0 } ?? mk
+                    return JeffPlanModelEstimate(
+                        modelKey: mk,
+                        displayName: dn,
+                        estimatedCount: intVal(mo, "estimated_count", 0),
+                        shortUnit: (mo["short_unit"] as? String) ?? ""
+                    )
+                }
                 return JeffPricingPlan(
                     planKey: (p["plan_key"] as? String) ?? "",
                     usd: intVal(p, "usd", 0),
@@ -788,7 +808,8 @@ final class JeffLabAuthManager: ObservableObject {
                     payableToman: int64Val(p, "payable_toman", 0),
                     clearMessages: intVal(est, "clear_messages", 0),
                     deepTasks: intVal(est, "deep_tasks", 0),
-                    maxAnalyses: intVal(est, "max_analyses", 0)
+                    maxAnalyses: intVal(est, "max_analyses", 0),
+                    modelEstimates: dynEstimates
                 )
             }
 
@@ -1098,6 +1119,14 @@ final class JeffLabAuthManager: ObservableObject {
     }
 }
 
+struct JeffPlanModelEstimate: Identifiable, Equatable {
+    var id: String { modelKey }
+    let modelKey: String
+    let displayName: String
+    let estimatedCount: Int
+    let shortUnit: String
+}
+
 struct JeffPricingPlan: Identifiable, Equatable {
     var id: String { planKey }
     let planKey: String
@@ -1111,6 +1140,7 @@ struct JeffPricingPlan: Identifiable, Equatable {
     let clearMessages: Int
     let deepTasks: Int
     let maxAnalyses: Int
+    var modelEstimates: [JeffPlanModelEstimate] = []
 }
 
 struct JeffModelCapacity: Identifiable, Equatable {

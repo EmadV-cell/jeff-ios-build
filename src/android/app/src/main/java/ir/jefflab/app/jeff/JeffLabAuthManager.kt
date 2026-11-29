@@ -412,6 +412,7 @@ object JeffLabAuthManager {
     suspend fun syncAndProvision(
         context: Context,
         providerRepository: ProviderRepository?,
+        silent: Boolean = false,
     ): Boolean = withContext(Dispatchers.IO) {
         if (providerRepository != null) lastProviderRepository = providerRepository
         init(context)
@@ -428,14 +429,16 @@ object JeffLabAuthManager {
             return@withContext false
         }
 
-        _state.value = _state.value.copy(
-            initialized = true,
-            hasSavedSession = true,
-            loading = true,
-            lastError = null,
-            startupErrorType = JeffNetworkErrorType.NONE,
-            startupErrorMessage = null,
-        )
+        if (!silent) {
+            _state.value = _state.value.copy(
+                initialized = true,
+                hasSavedSession = true,
+                loading = true,
+                lastError = null,
+                startupErrorType = JeffNetworkErrorType.NONE,
+                startupErrorMessage = null,
+            )
+        }
         try {
             val req = Request.Builder()
                 .url("$JEFF_SITE_ORIGIN/api/v1/jeffgram/bootstrap")
@@ -480,30 +483,34 @@ object JeffLabAuthManager {
                     return@withContext false
                 }
                 if (!resp.isSuccessful || bodyStr.isBlank()) {
-                    val detail = runCatching { JSONObject(bodyStr).optString("detail", "") }.getOrNull()
-                    val (errType, errMsg) = classifyHttpStatus(resp.code, detail)
-                    _state.value = _state.value.copy(
-                        initialized = true,
-                        hasSavedSession = true,
-                        loading = false,
-                        lastError = errMsg,
-                        startupErrorType = errType,
-                        startupErrorMessage = errMsg,
-                    )
+                    if (!silent) {
+                        val detail = runCatching { JSONObject(bodyStr).optString("detail", "") }.getOrNull()
+                        val (errType, errMsg) = classifyHttpStatus(resp.code, detail)
+                        _state.value = _state.value.copy(
+                            initialized = true,
+                            hasSavedSession = true,
+                            loading = false,
+                            lastError = errMsg,
+                            startupErrorType = errType,
+                            startupErrorMessage = errMsg,
+                        )
+                    }
                     return@withContext false
                 }
                 return@withContext applyBootstrapJson(context, JSONObject(bodyStr), providerRepository)
             }
         } catch (e: Throwable) {
-            val (errType, errMsg) = classifyThrowable(e)
-            _state.value = _state.value.copy(
-                initialized = true,
-                hasSavedSession = true,
-                loading = false,
-                lastError = errMsg,
-                startupErrorType = errType,
-                startupErrorMessage = errMsg,
-            )
+            if (!silent) {
+                val (errType, errMsg) = classifyThrowable(e)
+                _state.value = _state.value.copy(
+                    initialized = true,
+                    hasSavedSession = true,
+                    loading = false,
+                    lastError = errMsg,
+                    startupErrorType = errType,
+                    startupErrorMessage = errMsg,
+                )
+            }
             return@withContext false
         }
     }
@@ -681,13 +688,6 @@ object JeffLabAuthManager {
                 maxOutputTokens = g.maxOutputTokens ?: prev.maxOutputTokens,
             )
         }
-        if (byId.isEmpty()) {
-            return listOf(
-                JeffRemoteModel("clear", "Jeff Clear 2.0", contextLength = 1_048_576, maxOutputTokens = 1_048_576),
-                JeffRemoteModel("deep", "Jeff Deep 2.0", contextLength = 1_048_576, maxOutputTokens = 1_048_576),
-                JeffRemoteModel("max", "Jeff Max 2.0", contextLength = 1_048_576, maxOutputTokens = 1_048_576),
-            )
-        }
         return byId.values.toList()
     }
 
@@ -752,8 +752,8 @@ object JeffLabAuthManager {
             .filter { it.providerInstanceId == JEFF_PROVIDER_ID && !it.isHidden }
             .map { "${it.providerInstanceId}/${it.baseModel.id}" }
 
+        val existingGroup = cfg.modelGroups.firstOrNull { it.id == JEFF_DEFAULT_GROUP_ID }
         if (jeffEntryIds.isNotEmpty()) {
-            val existingGroup = cfg.modelGroups.firstOrNull { it.id == JEFF_DEFAULT_GROUP_ID }
             if (existingGroup == null) {
                 providerRepository.addGroup(
                     ModelGroup(
@@ -771,6 +771,13 @@ object JeffLabAuthManager {
                 )
             }
             providerRepository.defaultPrimaryGroupId = JEFF_DEFAULT_GROUP_ID
+        } else if (existingGroup != null) {
+            providerRepository.updateGroup(
+                existingGroup.copy(
+                    name = "Jeff",
+                    memberEntryIds = mutableListOf(),
+                ),
+            )
         }
     }
 
@@ -918,6 +925,23 @@ object JeffLabAuthManager {
                 for (i in 0 until plansArr.length()) {
                     val p = plansArr.optJSONObject(i) ?: continue
                     val est = p.optJSONObject("estimates") ?: JSONObject()
+                    val dynEstArr = est.optJSONArray("models")
+                    val dynEstList = mutableListOf<JeffPlanModelEstimate>()
+                    if (dynEstArr != null) {
+                        for (j in 0 until dynEstArr.length()) {
+                            val mo = dynEstArr.optJSONObject(j) ?: continue
+                            val mk = mo.optString("model_key", "").trim()
+                            if (mk.isBlank()) continue
+                            dynEstList.add(
+                                JeffPlanModelEstimate(
+                                    modelKey = mk,
+                                    displayName = mo.optString("display_name", mk).ifBlank { mk },
+                                    estimatedCount = mo.optInt("estimated_count", 0),
+                                    shortUnit = mo.optString("short_unit", ""),
+                                ),
+                            )
+                        }
+                    }
                     plans.add(
                         JeffPricingPlan(
                             planKey = p.optString("plan_key", ""),
@@ -931,6 +955,7 @@ object JeffLabAuthManager {
                             clearMessages = est.optInt("clear_messages", 0),
                             deepTasks = est.optInt("deep_tasks", 0),
                             maxAnalyses = est.optInt("max_analyses", 0),
+                            modelEstimates = dynEstList,
                         ),
                     )
                 }
@@ -1325,6 +1350,13 @@ object JeffLabAuthManager {
     }
 }
 
+data class JeffPlanModelEstimate(
+    val modelKey: String,
+    val displayName: String,
+    val estimatedCount: Int,
+    val shortUnit: String = "",
+)
+
 data class JeffPricingPlan(
     val planKey: String,
     val usd: Int,
@@ -1337,6 +1369,7 @@ data class JeffPricingPlan(
     val clearMessages: Int,
     val deepTasks: Int,
     val maxAnalyses: Int,
+    val modelEstimates: List<JeffPlanModelEstimate> = emptyList(),
 )
 
 data class JeffModelCapacity(

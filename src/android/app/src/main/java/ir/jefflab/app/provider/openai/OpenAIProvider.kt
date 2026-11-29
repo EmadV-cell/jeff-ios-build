@@ -1466,7 +1466,7 @@ class OpenAIProvider private constructor(
                             // self-heal, silent cross-model fallback on a pinned session).
                             // That code is the request-too-big 400 in all but transport.
                             val status = if (code == "context_length_exceeded") 400 else null
-                            throw LLMError.ProviderError("[$code] $message", httpStatus = status)
+                            throw LLMError.ProviderError(message, httpStatus = status)
                         }
                         type == "response.incomplete" -> {
                             // [T-responses-terminal-events] The server ended the
@@ -2355,11 +2355,7 @@ class OpenAIProvider private constructor(
         val supportsImages = model.hasImageInput
         val body = JSONObject()
         body.put("model", model.id)
-        if (isOpenRouter) {
-            body.put("max_tokens", maxTokens)
-        } else {
-            body.put("max_completion_tokens", maxTokens)
-        }
+        // max_tokens / max_completion_tokens are intentionally omitted and controlled server-side.
         body.put("stream", stream)
 
         // [T-android-xai-priority] xAI Priority Processing, driven by the same
@@ -2391,9 +2387,7 @@ class OpenAIProvider private constructor(
         // JeffLab#87) — the request-parameter half of that fix was never
         // ported, so an enabled thinking level still put `reasoning_effort` on
         // the wire to api.mistral.ai.
-        if (!isMistral) {
-            injectThinkingParams(body, thinkingLevel, maxTokens)
-        }
+        // Thinking parameters are intentionally omitted and controlled server-side.
 
         // [JeffLab#191] Opt this request into Anthropic prompt caching.
         // OpenRouter passes the field through to Anthropic but never injects it
@@ -3646,9 +3640,7 @@ class OpenAIProvider private constructor(
         // 637cd890/5f148144: maxTokens > 0, and Codex OAuth excluded — the
         // codex_cli_rs body shape is a client fingerprint and must not carry
         // fields the real CLI doesn't send.
-        if (maxTokens > 0 && !isOAuth) {
-            body.put("max_output_tokens", maxTokens)
-        }
+        // max_output_tokens is intentionally omitted and controlled server-side.
 
         // [T-codex-fast-mode] Fast tier injection (mirrors iOS fb671083 +
         // 838ba929). Wire value verified against openai/codex source
@@ -4116,33 +4108,50 @@ class OpenAIProvider private constructor(
         ir.jefflab.app.usage.ProviderUsageParser.openAIResponses(usage).toLLMUsage()
 
     private fun mapHttpError(statusCode: Int, body: String): LLMError {
-        if (statusCode == 401 || statusCode == 403) return LLMError.InvalidApiKey()
-        if (statusCode == 429) return LLMError.RateLimited()
-
-        val message = try {
+        val extracted = try {
             val json = JSONObject(body)
             val error = json.optJSONObject("error")
-            val errorMessage = error?.safeOptString("message", "") ?: body
-            "[$statusCode] $errorMessage"
+            val m1 = error?.safeOptString("message", "")?.trim().orEmpty()
+            val m2 = json.optString("detail", "").trim()
+            val m3 = json.optString("message", "").trim()
+            when {
+                m1.isNotEmpty() -> m1
+                m2.isNotEmpty() -> m2
+                m3.isNotEmpty() -> m3
+                else -> ""
+            }
         } catch (_: Exception) {
-            "HTTP $statusCode: ${body.take(500)}"
+            ""
+        }
+
+        if (statusCode == 401 || statusCode == 403) {
+            return if (extracted.isNotEmpty()) {
+                LLMError.ProviderError(extracted, httpStatus = statusCode)
+            } else {
+                LLMError.InvalidApiKey()
+            }
+        }
+        if (statusCode == 429) {
+            return if (extracted.isNotEmpty()) {
+                LLMError.ProviderError(extracted, httpStatus = 429)
+            } else {
+                LLMError.RateLimited()
+            }
+        }
+
+        val message = extracted.ifBlank { "HTTP $statusCode: ${body.take(500)}" }
+
+        if (statusCode == 503 && extracted.isNotEmpty()) {
+            return LLMError.ProviderError(message, httpStatus = statusCode)
         }
 
         val transientCodes = setOf(500, 502, 503, 504, 529)
         if (statusCode in transientCodes) {
-            // 503 with permanent failure indicators → ProviderError (trigger group fallback)
             if (statusCode == 503 && (body.contains("no_available_providers") || body.contains("model_not_found"))) {
                 return LLMError.ProviderError(message, httpStatus = statusCode)
             }
-            // [T-android-503-fallback] Carry the real status so group fallback
-            // can tell a provider-side 5xx apart from a local failure that also
-            // maps to TransientError (TTFB timeout, empty stream).
             return LLMError.TransientError(message, httpStatus = statusCode)
         }
-        // [T-fallback-5xx-status] Every other status (4xx, and 5xx outside the
-        // transient set such as Cloudflare 520-528) keeps its code so group
-        // fallback can see a server error regardless of how the body was
-        // formatted above.
         return LLMError.ProviderError(message, httpStatus = statusCode)
     }
 

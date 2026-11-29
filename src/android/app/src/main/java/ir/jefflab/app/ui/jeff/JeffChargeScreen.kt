@@ -1381,30 +1381,47 @@ private fun JeffPlanCard(
             }
 
             Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                Text(
-                    text = stringResource(
-                        R.string.jeff_charge_est_clear,
-                        formatNumLocalized(isFa, plan.clearMessages.toLong()),
-                    ),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-                Text(
-                    text = stringResource(
-                        R.string.jeff_charge_est_deep,
-                        formatNumLocalized(isFa, plan.deepTasks.toLong()),
-                    ),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-                Text(
-                    text = stringResource(
-                        R.string.jeff_charge_est_max,
-                        formatNumLocalized(isFa, plan.maxAnalyses.toLong()),
-                    ),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
+                if (plan.modelEstimates.isNotEmpty()) {
+                    plan.modelEstimates.forEach { est ->
+                        val unitStr = est.shortUnit.ifBlank { if (isFa) "گفتگو" else "chats" }
+                        Text(
+                            text = "${est.displayName}: ≈ ${formatNumLocalized(isFa, est.estimatedCount.toLong())} $unitStr",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                } else {
+                    if (plan.clearMessages > 0) {
+                        Text(
+                            text = stringResource(
+                                R.string.jeff_charge_est_clear,
+                                formatNumLocalized(isFa, plan.clearMessages.toLong()),
+                            ),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    if (plan.deepTasks > 0) {
+                        Text(
+                            text = stringResource(
+                                R.string.jeff_charge_est_deep,
+                                formatNumLocalized(isFa, plan.deepTasks.toLong()),
+                            ),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    if (plan.maxAnalyses > 0) {
+                        Text(
+                            text = stringResource(
+                                R.string.jeff_charge_est_max,
+                                formatNumLocalized(isFa, plan.maxAnalyses.toLong()),
+                            ),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                }
             }
 
             Button(
