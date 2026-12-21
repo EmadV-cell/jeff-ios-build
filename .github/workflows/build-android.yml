@@ -1,0 +1,100 @@
+name: Build JeffLab Android (Production Release)
+
+on:
+  push:
+    branches: [ main ]
+    paths:
+      - 'src/android/**'
+      - 'src/shared/**'
+      - 'deps/**'
+      - '.github/workflows/build-android.yml'
+  workflow_dispatch:
+
+concurrency:
+  group: android-release-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build-android-release:
+    name: Build JeffLab Android Release (.apk)
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Setup Android SDK & NDK
+        uses: android-actions/setup-android@v3
+
+      - name: Install SDK 36, Build-Tools & CMake
+        run: |
+          yes | sdkmanager --licenses >/dev/null || true
+          sdkmanager "platforms;android-36" "platforms;android-35" "build-tools;35.0.0" "cmake;3.22.1" "ndk;27.0.12077973"
+
+      - name: Setup Gradle cache
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          cache-read-only: false
+
+      - name: Verify prebuilt native libs & assets
+        run: |
+          ls -lh src/android/app/src/main/jniLibs/arm64-v8a/ || true
+          ls -lh src/android/app/src/main/assets/alpine-minirootfs.tar.gz || true
+          chmod +x src/android/gradlew
+
+      - name: Optional Release Keystore (from GitHub Secrets)
+        id: keystore
+        env:
+          KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+        run: |
+          if [ -n "$KEYSTORE_B64" ]; then
+            echo "$KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/jeff-release.jks"
+            echo "enabled=true" >> "$GITHUB_OUTPUT"
+            echo "[OK] Release keystore decoded into runner temp"
+          else
+            echo "enabled=false" >> "$GITHUB_OUTPUT"
+            echo "[INFO] No ANDROID_KEYSTORE_BASE64 secret set; using project signingConfig"
+          fi
+
+      - name: Build Hardened Release APK (R8 Minified + Resource Shrunk)
+        working-directory: src/android
+        env:
+          ORG_GRADLE_PROJECT_android_useAndroidX: 'true'
+        run: |
+          ./gradlew assembleGithubRelease --no-daemon --stacktrace
+
+      - name: Sign with Release Keystore (if secret provided) & Verify APK
+        run: |
+          set -euo pipefail
+          RAW_APK="$(find src/android/app/build/outputs/apk/github/release -name '*.apk' | head -n 1)"
+          test -f "$RAW_APK"
+          mkdir -p build_out
+          OUT_APK="build_out/JeffLab-Android-Release.apk"
+          if [ "${{ steps.keystore.outputs.enabled }}" = "true" ]; then
+            ZIPALIGN="$(find "$ANDROID_SDK_ROOT/build-tools" -name zipalign | sort -V | tail -n 1)"
+            APKSIGNER="$(find "$ANDROID_SDK_ROOT/build-tools" -name apksigner | sort -V | tail -n 1)"
+            "$ZIPALIGN" -f -p 4 "$RAW_APK" build_out/aligned.apk
+            "$APKSIGNER" sign               --ks "$RUNNER_TEMP/jeff-release.jks"               --ks-key-alias "${{ secrets.ANDROID_KEY_ALIAS }}"               --ks-pass "env:KS_PASS"               --key-pass "env:KEY_PASS"               --out "$OUT_APK"               build_out/aligned.apk
+            rm -f build_out/aligned.apk "$RUNNER_TEMP/jeff-release.jks"
+            "$APKSIGNER" verify --print-certs "$OUT_APK"
+          else
+            cp "$RAW_APK" "$OUT_APK"
+          fi
+          ls -lh "$OUT_APK"
+        env:
+          KS_PASS: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          KEY_PASS: ${{ secrets.ANDROID_KEY_PASSWORD }}
+
+      - name: Upload JeffLab-Android-Release.apk
+        uses: actions/upload-artifact@v4
+        with:
+          name: JeffLab-Android-Release-APK
+          path: build_out/JeffLab-Android-Release.apk
+          retention-days: 30

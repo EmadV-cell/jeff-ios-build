@@ -1,31 +1,52 @@
-# Tink references errorprone annotations that aren't shipped at runtime
+# Jeff Lab Production Release Hardening (R8 / ProGuard)
 -dontwarn com.google.errorprone.annotations.**
+-dontwarn org.bouncycastle.**
+-dontwarn org.conscrypt.**
+-dontwarn org.openjsse.**
 
-# [T-android-vad-jni-keep / GH#250] RealTimeCutVAD's C++ layer calls back into
-# VADWrapper BY NAME through JNI (GetMethodID "onVoiceStart" / "onVoiceEnd" /
-# "onVoiceDidContinue"). Those three are PRIVATE Java methods with no Java-side
-# caller, so R8 sees them as dead and renames them — verified in the shipped
-# 1.12 release dex, where they had become b()V / c()V / d()V and the `callback`
-# field was removed outright. The native lookup then fails with
-#
-#   java.lang.NoSuchMethodError: no non-static method
-#   "Lio/codeconcept/realtimecutvadlibrary/VADWrapper;.onVoiceStart()V"
-#
-# thrown from processAudio (a native method), which is exactly the reported
-# crash: every release user who tapped the mic got "Voice detection failed"
-# before any STT provider was even contacted.
-#
-# proguard-android-optimize.txt keeps `native` method DECLARATIONS and @Keep,
-# but nothing protects an ordinary Java method that only native code invokes.
-#
-# Kept whole rather than member-scoped: the library is five classes, so the
-# size cost is negligible, whereas a narrow rule that missed a member the
-# native side also touches (the `vadInstance` handle, for one) would degrade
-# into a subtler runtime failure.
-#
-# NOTE FOR VERIFICATION: debug builds don't minify, so this bug is invisible
-# there. Any change here must be checked against an assembleRelease APK.
+# RealTimeCutVAD JNI callbacks invoked by C++
 -keep class io.codeconcept.realtimecutvadlibrary.** { *; }
 
--keep class ir.jefflab.app.jeff.** { *; }
--keep class ir.jefflab.app.ui.jeff.** { *; }
+# Keep native / JNI / Go rclone callbacks safely
+-keepclasseswithmembernames class * {
+    native <methods>;
+}
+-keep class com.openminis.rclone.** { *; }
+
+# Keep Kotlinx Serialization & JSON models used via reflection
+-keepattributes *Annotation*, Signature, InnerClasses, EnclosingMethod
+-keepclassmembers class * {
+    @kotlinx.serialization.SerialName <fields>;
+}
+-keep class ir.jefflab.app.jeff.JeffUserInfo { *; }
+-keep class ir.jefflab.app.jeff.JeffWalletInfo { *; }
+-keep class ir.jefflab.app.jeff.JeffRemoteModel { *; }
+-keep class ir.jefflab.app.jeff.JeffSubPlan { *; }
+-keep class ir.jefflab.app.jeff.JeffActiveSubscription { *; }
+-keep class ir.jefflab.app.jeff.JeffPricingQuote { *; }
+-keep class ir.jefflab.app.jeff.JeffPricingPlan { *; }
+-keep class ir.jefflab.app.jeff.JeffModelCapacity { *; }
+-keep class ir.jefflab.app.jeff.JeffPaymentOrderResult { *; }
+-keep class ir.jefflab.app.jeff.JeffPaymentStatusResult { *; }
+-keep class ir.jefflab.app.jeff.JeffPaymentInvoiceItem { *; }
+-keep class ir.jefflab.app.jeff.JeffUsageChartData { *; }
+-keep class ir.jefflab.app.jeff.JeffUsageBucket { *; }
+-keep class ir.jefflab.app.jeff.JeffUsageModelItem { *; }
+
+# Keep Data models & Room entities safe under R8 full mode
+-keep class ir.jefflab.app.data.model.** { *; }
+-keep class * extends androidx.room.RoomDatabase
+-keep @androidx.room.Entity class * { *; }
+
+# Keep OkHttp / Retrofit / Gson / Koin / Coroutines internals clean
+-dontwarn okhttp3.**
+-dontwarn okio.**
+-keepattributes SourceFile,LineNumberTable
+-renamesourcefileattribute JeffLab
+
+# Strip verbose/debug logs in Release APK to prevent reverse-engineering leaks
+-assumenosideeffects class android.util.Log {
+    public static int v(...);
+    public static int d(...);
+    public static int i(...);
+}

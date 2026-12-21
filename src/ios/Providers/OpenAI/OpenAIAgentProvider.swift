@@ -161,6 +161,7 @@ final class OpenAIAgentProvider: AgentProvider {
             "model": model.id,
             "messages": allMessages,
             "stream": true,
+            "jeff_mode": JeffModeManager.currentWireValue,
         ]
         // [T-codex-prompt-cache-headers] Same stable per-conversation key the
         // Responses path sends. OpenAI's prompt-caching guide states that on
@@ -193,7 +194,7 @@ final class OpenAIAgentProvider: AgentProvider {
         if provider.needsOpenRouterAnthropicCacheControl {
             body["cache_control"] = ["type": "ephemeral"]
         }
-        if !toolsPayload.isEmpty {
+        if JeffModeManager.currentIsDoMode, !toolsPayload.isEmpty {
             body["tools"] = toolsPayload
         }
         // Inject provider-specific thinking parameters.
@@ -694,7 +695,7 @@ final class OpenAIAgentProvider: AgentProvider {
         if let sys = systemPrompt, !sys.isEmpty {
             body["instructions"] = sys
         }
-        if !responsesTools.isEmpty {
+        if JeffModeManager.currentIsDoMode, !responsesTools.isEmpty {
             body["tools"] = responsesTools
             body["tool_choice"] = "auto"
         }

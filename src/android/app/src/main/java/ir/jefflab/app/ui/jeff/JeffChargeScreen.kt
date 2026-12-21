@@ -1,5 +1,15 @@
 package ir.jefflab.app.ui.jeff
 
+import ir.jefflab.app.jeff.JeffActiveSubscription
+import ir.jefflab.app.jeff.JeffSubPlan
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.foundation.Canvas
 import android.content.Intent
 import android.net.Uri
 import androidx.compose.foundation.BorderStroke
@@ -185,6 +195,10 @@ fun JeffChargeAccountScreen(
     val payUi by JeffLabAuthManager.paymentState.collectAsState()
 
     var activeTab by remember { mutableStateOf(ChargeTab.PLANS) }
+    var plansCatalog by remember { mutableStateOf<List<JeffSubPlan>>(emptyList()) }
+    var plansLoading by remember { mutableStateOf(true) }
+    var plansError by remember { mutableStateOf<String?>(null) }
+    var switchingBilling by remember { mutableStateOf(false) }
     var quote by remember { mutableStateOf<JeffPricingQuote?>(null) }
     var quoteLoading by remember { mutableStateOf(true) }
     var quoteError by remember { mutableStateOf<String?>(null) }
@@ -206,6 +220,30 @@ fun JeffChargeAccountScreen(
     var invoices by remember { mutableStateOf<List<JeffPaymentInvoiceItem>>(emptyList()) }
     var historyLoading by remember { mutableStateOf(false) }
     var reverifyingId by remember { mutableStateOf<String?>(null) }
+
+    fun loadPlansCatalog() {
+        scope.launch {
+            plansLoading = true
+            plansError = null
+            JeffLabAuthManager.fetchPlansCatalog(context, apiLang)
+                .onSuccess { plansCatalog = it }
+                .onFailure { plansError = localizeJeffError(context, it.message) }
+            plansLoading = false
+        }
+    }
+
+    fun launchSubscription(planKey: String) {
+        scope.launch {
+            actionError = null
+            payingTarget = "sub:$planKey"
+            JeffLabAuthManager.createSubscriptionOrder(context, planKey)
+                .onSuccess { ord ->
+                    runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(ord.paymentUrl))) }
+                }
+                .onFailure { actionError = localizeJeffError(context, it.message) }
+            payingTarget = null
+        }
+    }
 
     fun loadQuote(toman: Long? = null, usd: Double? = null, syncField: Boolean = false) {
         scope.launch {
@@ -285,6 +323,8 @@ fun JeffChargeAccountScreen(
     }
 
     LaunchedEffect(Unit) {
+        loadPlansCatalog()
+        scope.launch { JeffLabAuthManager.fetchSubscriptionStatus(context) }
         loadQuote(usd = 15.0, syncField = true)
         loadHistory()
         if (JeffLabAuthManager.getPendingPaymentOrderId(context).isNotBlank()) {
@@ -332,6 +372,10 @@ fun JeffChargeAccountScreen(
                 actions = {
                     IconButton(
                         onClick = {
+                            loadPlansCatalog()
+                            scope.launch { JeffLabAuthManager.fetchSubscriptionStatus(context) }
+                            loadPlansCatalog()
+                            scope.launch { JeffLabAuthManager.fetchSubscriptionStatus(context) }
                             loadQuote(usd = selectedPresetUsd ?: 15.0, syncField = false)
                             if (activeTab == ChargeTab.USAGE) loadUsage(usageRange)
                             loadHistory()
@@ -473,7 +517,10 @@ fun JeffChargeAccountScreen(
                         }
                         Text(
                             text = when {
-                                isOk -> stringResource(
+                                isOk -> if (res.orderId.uppercase().startsWith("JSUB-")) {
+                                    if (isFa) "اشتراک ماهانه Jeff 4.0 شما با موفقیت فعال شد! کد پیگیری: ${res.refId ?: res.orderId}"
+                                    else "Your Jeff 4.0 monthly subscription is now active! Ref ID: ${res.refId ?: res.orderId}"
+                                } else stringResource(
                                     R.string.jeff_charge_verified_body,
                                     formatNumLocalized(isFa, res.creditedToman),
                                     res.refId ?: res.orderId,
@@ -503,12 +550,18 @@ fun JeffChargeAccountScreen(
                             activeTab = tabItem
                             actionError = null
                             if (tabItem == ChargeTab.HISTORY) loadHistory()
-                            if (tabItem == ChargeTab.USAGE && usageData == null) loadUsage(usageRange)
+                            if (tabItem == ChargeTab.USAGE) { scope.launch { JeffLabAuthManager.fetchSubscriptionStatus(context) }; if (usageData == null) loadUsage(usageRange) }
+                            if (tabItem == ChargeTab.PLANS && plansCatalog.isEmpty()) loadPlansCatalog()
                         },
                         shape = SegmentedButtonDefaults.itemShape(index = idx, count = tabs.size),
                     ) {
                         Text(
-                            text = stringResource(resId),
+                            text = when (tabItem) {
+                                ChargeTab.PLANS -> if (isFa) "اشتراک‌ها" else "Plans"
+                                ChargeTab.CUSTOM -> if (isFa) "کیف پول" else "PAYG"
+                                ChargeTab.USAGE -> if (isFa) "مصرف" else "Usage"
+                                ChargeTab.HISTORY -> if (isFa) "سوابق" else "History"
+                            },
                             fontSize = 12.sp,
                             maxLines = 1,
                             softWrap = false,
@@ -547,58 +600,36 @@ fun JeffChargeAccountScreen(
 
             when (activeTab) {
                 ChargeTab.PLANS -> {
-                    val q = quote
-                    if (q == null && quoteLoading) {
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(vertical = 40.dp),
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            Column(
-                                horizontalAlignment = Alignment.CenterHorizontally,
-                                verticalArrangement = Arrangement.spacedBy(10.dp),
-                            ) {
-                                CircularProgressIndicator()
-                                Text(
-                                    text = stringResource(R.string.jeff_charge_loading_quote),
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                )
-                            }
+                    if (plansCatalog.isEmpty() && plansLoading) {
+                        Box(modifier = Modifier.fillMaxWidth().padding(vertical = 40.dp), contentAlignment = Alignment.Center) {
+                            CircularProgressIndicator()
                         }
-                    } else if (q == null) {
-                        Column(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(vertical = 24.dp),
-                            horizontalAlignment = Alignment.CenterHorizontally,
-                            verticalArrangement = Arrangement.spacedBy(10.dp),
-                        ) {
-                            Text(
-                                text = quoteError ?: stringResource(R.string.jeff_error_network),
-                                textAlign = TextAlign.Center,
-                                style = MaterialTheme.typography.bodyMedium,
-                            )
-                            Button(onClick = { loadQuote(usd = 15.0, syncField = true) }) {
-                                Text(stringResource(R.string.jeff_charge_retry))
-                            }
+                    } else if (plansCatalog.isEmpty()) {
+                        Column(modifier = Modifier.fillMaxWidth().padding(vertical = 24.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                            Text(plansError ?: if (isFa) "خطا در دریافت پلن‌ها." else "Unable to load plans.", textAlign = TextAlign.Center)
+                            Button(onClick = { loadPlansCatalog() }) { Text(if (isFa) "تلاش مجدد" else "Retry") }
                         }
                     } else {
-                        q.plans.forEach { plan ->
-                            JeffPlanCard(
+                        plansCatalog.forEachIndexed { idx, plan ->
+                            val prev = if (idx > 0) plansCatalog[idx - 1] else null
+                            JeffSubPlanCard(
                                 plan = plan,
+                                prevPlan = prev,
                                 isFa = isFa,
-                                busy = payingTarget == "plan:${plan.planKey}",
+                                isAuth = auth.authenticated,
+                                busy = payingTarget == "sub:${plan.planKey}",
                                 enabled = payingTarget == null,
-                                onSelect = {
-                                    launchPayment(
-                                        planKey = plan.planKey,
-                                        targetTag = "plan:${plan.planKey}",
-                                    )
-                                },
+                                onSelect = { launchSubscription(plan.planKey) },
                             )
                         }
+                        Text(
+                            text = if (isFa) "* سهمیه‌ها بر اساس درصد مصرف در پنجره‌های زمانی متحرک مدیریت می‌شوند و معادل تعداد ثابت پیام، تصویر یا ویدیو نیستند. ظرفیت مؤثر بسته به فشار سرور به‌صورت پویا تنظیم می‌شود."
+                            else "* Allowances are tracked as percentages across rolling windows rather than fixed message, image, or video counts. Effective capacity adapts dynamically to task complexity and server load.",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            textAlign = TextAlign.Center,
+                            modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
+                        )
                     }
                 }
 
@@ -815,6 +846,21 @@ fun JeffChargeAccountScreen(
                 }
 
                 ChargeTab.USAGE -> {
+                    auth.subscription?.takeIf { it.enrolled && it.planKey != "admin" }?.let { sub ->
+                        JeffSubscriptionUsageCard(
+                            sub = sub,
+                            isFa = isFa,
+                            switching = switchingBilling,
+                            onSwitchMode = { target ->
+                                scope.launch {
+                                    switchingBilling = true
+                                    JeffLabAuthManager.setBillingMode(context, target)
+                                        .onFailure { actionError = localizeJeffError(context, it.message) }
+                                    switchingBilling = false
+                                }
+                            },
+                        )
+                    }
                     JeffUsageAnalyticsSection(
                         isFa = isFa,
                         activeRange = usageRange,
@@ -876,11 +922,25 @@ fun JeffChargeAccountScreen(
                                         horizontalArrangement = Arrangement.SpaceBetween,
                                         verticalAlignment = Alignment.CenterVertically,
                                     ) {
-                                        Text(
-                                            text = inv.orderId,
-                                            style = MaterialTheme.typography.labelLarge,
-                                            fontWeight = FontWeight.Bold,
-                                        )
+                                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                            Text(
+                                                text = inv.orderId,
+                                                style = MaterialTheme.typography.labelLarge,
+                                                fontWeight = FontWeight.Bold,
+                                            )
+                                            val isSubInv = inv.orderId.uppercase().startsWith("JSUB-")
+                                            Surface(
+                                                shape = RoundedCornerShape(999.dp),
+                                                color = MaterialTheme.colorScheme.primary.copy(alpha = 0.14f),
+                                            ) {
+                                                Text(
+                                                    text = if (isSubInv) (if (isFa) "اشتراک" else "Plan") else (if (isFa) "کیف پول" else "Wallet"),
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    color = MaterialTheme.colorScheme.primary,
+                                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+                                                )
+                                            }
+                                        }
                                         Surface(
                                             shape = RoundedCornerShape(6.dp),
                                             color = statusColor.copy(alpha = 0.16f),
@@ -1381,47 +1441,30 @@ private fun JeffPlanCard(
             }
 
             Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                if (plan.modelEstimates.isNotEmpty()) {
-                    plan.modelEstimates.forEach { est ->
-                        val unitStr = est.shortUnit.ifBlank { if (isFa) "گفتگو" else "chats" }
-                        Text(
-                            text = "${est.displayName}: ≈ ${formatNumLocalized(isFa, est.estimatedCount.toLong())} $unitStr",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
-                } else {
-                    if (plan.clearMessages > 0) {
-                        Text(
-                            text = stringResource(
-                                R.string.jeff_charge_est_clear,
-                                formatNumLocalized(isFa, plan.clearMessages.toLong()),
-                            ),
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
-                    if (plan.deepTasks > 0) {
-                        Text(
-                            text = stringResource(
-                                R.string.jeff_charge_est_deep,
-                                formatNumLocalized(isFa, plan.deepTasks.toLong()),
-                            ),
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
-                    if (plan.maxAnalyses > 0) {
-                        Text(
-                            text = stringResource(
-                                R.string.jeff_charge_est_max,
-                                formatNumLocalized(isFa, plan.maxAnalyses.toLong()),
-                            ),
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
-                }
+                Text(
+                    text = stringResource(
+                        R.string.jeff_charge_est_clear,
+                        formatNumLocalized(isFa, plan.clearMessages.toLong()),
+                    ),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Text(
+                    text = stringResource(
+                        R.string.jeff_charge_est_deep,
+                        formatNumLocalized(isFa, plan.deepTasks.toLong()),
+                    ),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Text(
+                    text = stringResource(
+                        R.string.jeff_charge_est_max,
+                        formatNumLocalized(isFa, plan.maxAnalyses.toLong()),
+                    ),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
             }
 
             Button(
@@ -1471,5 +1514,265 @@ private fun SummaryRow(
             fontWeight = if (highlight) FontWeight.ExtraBold else FontWeight.SemiBold,
             color = if (highlight) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
         )
+    }
+}
+
+@Composable
+private fun JeffPlanGeometricLogo(planKey: String, isPopular: Boolean) {
+    val accent = Color(0xFF38BDF8)
+    val ink = MaterialTheme.colorScheme.onSurface
+    Box(
+        contentAlignment = Alignment.Center,
+        modifier = Modifier
+            .size(42.dp)
+            .background(
+                color = if (isPopular) accent.copy(alpha = 0.14f) else MaterialTheme.colorScheme.surfaceContainerHigh,
+                shape = RoundedCornerShape(12.dp),
+            ),
+    ) {
+        Canvas(modifier = Modifier.size(22.dp)) {
+            val w = size.width; val h = size.height; val sw = 1.8.dp.toPx()
+            val c = Offset(w / 2f, h / 2f)
+            when (planKey) {
+                "free" -> {
+                    drawCircle(color = ink, radius = w * 0.34f, center = c, style = Stroke(width = sw))
+                    drawCircle(color = accent, radius = w * 0.12f, center = c)
+                }
+                "go" -> {
+                    val p1 = Path().apply { moveTo(w * 0.22f, h * 0.72f); lineTo(w * 0.5f, h * 0.44f); lineTo(w * 0.78f, h * 0.72f) }
+                    val p2 = Path().apply { moveTo(w * 0.28f, h * 0.46f); lineTo(w * 0.5f, h * 0.24f); lineTo(w * 0.72f, h * 0.46f) }
+                    drawPath(p1, color = ink, style = Stroke(width = sw, cap = StrokeCap.Round, join = StrokeJoin.Round))
+                    drawPath(p2, color = accent, style = Stroke(width = sw, cap = StrokeCap.Round, join = StrokeJoin.Round))
+                }
+                "plus" -> {
+                    drawRoundRect(color = ink, topLeft = Offset(w * 0.12f, h * 0.12f), size = Size(w * 0.76f, h * 0.76f), cornerRadius = CornerRadius(4.dp.toPx()), style = Stroke(width = sw))
+                    drawLine(color = ink, start = Offset(w * 0.5f, h * 0.30f), end = Offset(w * 0.5f, h * 0.70f), strokeWidth = sw, cap = StrokeCap.Round)
+                    drawLine(color = ink, start = Offset(w * 0.30f, h * 0.5f), end = Offset(w * 0.70f, h * 0.5f), strokeWidth = sw, cap = StrokeCap.Round)
+                    drawCircle(color = accent, radius = w * 0.08f, center = c)
+                }
+                "pro" -> {
+                    val hex = Path().apply {
+                        moveTo(w * 0.5f, h * 0.08f); lineTo(w * 0.88f, h * 0.29f); lineTo(w * 0.88f, h * 0.71f)
+                        lineTo(w * 0.5f, h * 0.92f); lineTo(w * 0.12f, h * 0.71f); lineTo(w * 0.12f, h * 0.29f); close()
+                    }
+                    drawPath(hex, color = ink, style = Stroke(width = sw, join = StrokeJoin.Round))
+                    drawCircle(color = accent, radius = w * 0.12f, center = c)
+                }
+                else -> {
+                    val dia = Path().apply { moveTo(w * 0.5f, h * 0.08f); lineTo(w * 0.92f, h * 0.5f); lineTo(w * 0.5f, h * 0.92f); lineTo(w * 0.08f, h * 0.5f); close() }
+                    drawPath(dia, color = ink, style = Stroke(width = sw, join = StrokeJoin.Round))
+                    drawRoundRect(color = accent, topLeft = Offset(w * 0.30f, h * 0.30f), size = Size(w * 0.40f, h * 0.40f), cornerRadius = CornerRadius(2.dp.toPx()), style = Stroke(width = sw))
+                    drawCircle(color = ink, radius = w * 0.08f, center = c)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun JeffSubPlanCard(
+    plan: JeffSubPlan,
+    prevPlan: JeffSubPlan?,
+    isFa: Boolean,
+    isAuth: Boolean,
+    busy: Boolean,
+    enabled: Boolean,
+    onSelect: () -> Unit,
+) {
+    val context = LocalContext.current
+    val accent = Color(0xFF38BDF8)
+    val okGreen = Color(0xFF34D399)
+    val isCur = isAuth && plan.isCurrent
+    val title = if (isFa) plan.titleFa.ifBlank { plan.planKey } else plan.titleEn.ifBlank { plan.planKey.replaceFirstChar { it.uppercase() } }
+    val showPrice = if (plan.upgradeDiscountToman > 0L) plan.subtotalToman else plan.priceToman
+    val subtitle = if (isFa) plan.subtitleFa else when (plan.planKey) {
+        "free" -> "Try Jeff 4.0"
+        "go" -> "For everyday chat"
+        "plus" -> "For everyday deep work"
+        "pro" -> "For all-day work"
+        else -> "For your longest tasks"
+    }
+    fun packShort(pk: String) = when (pk) {
+        "jeff-4.0-lite" -> "Lite"
+        "jeff-4.0-thund" -> "Thund"
+        "jeff-4.0-max" -> "Max"
+        "jeff-4.0-ultra" -> "Ultra"
+        else -> pk
+    }
+
+    Card(
+        shape = RoundedCornerShape(16.dp),
+        border = when {
+            isCur -> BorderStroke(1.5.dp, okGreen.copy(alpha = 0.65f))
+            plan.isPopular -> BorderStroke(1.5.dp, accent.copy(alpha = 0.65f))
+            plan.planKey == "ultra" -> BorderStroke(1.2.dp, MaterialTheme.colorScheme.onSurface.copy(alpha = 0.28f))
+            else -> BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+        },
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.Top) {
+                JeffPlanGeometricLogo(planKey = plan.planKey, isPopular = plan.isPopular)
+                if (isCur) {
+                    Surface(shape = RoundedCornerShape(999.dp), color = okGreen.copy(alpha = 0.16f)) {
+                        Text(if (isFa) "فعال" else "Active", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = okGreen, modifier = Modifier.padding(horizontal = 9.dp, vertical = 3.dp))
+                    }
+                } else if (plan.isPopular) {
+                    Surface(shape = RoundedCornerShape(999.dp), color = accent.copy(alpha = 0.16f)) {
+                        Text(if (isFa) "پیشنهادی" else "Popular", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = accent, modifier = Modifier.padding(horizontal = 9.dp, vertical = 3.dp))
+                    }
+                }
+            }
+
+            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text(title, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+                Text(subtitle, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+
+            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                if (plan.isFreePlan || plan.priceToman <= 0L) {
+                    Text(if (isFa) "رایگان" else "Free", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
+                    Text(if (isFa) "بازنشانی دوره‌ای خودکار" else "Auto rolling reset", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                } else {
+                    Row(verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Text(formatNumLocalized(isFa, showPrice), style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
+                        Text(if (isFa) "تومان / ماه" else "Toman / mo", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                    if (plan.upgradeDiscountToman > 0L) {
+                        Text(
+                            text = if (isFa) "تخفیف ارتقا: -${formatNumLocalized(true, plan.upgradeDiscountToman)} تومان" else "Upgrade credit: -${formatNumLocalized(false, plan.upgradeDiscountToman)} Toman",
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.SemiBold,
+                            color = okGreen,
+                        )
+                    }
+                }
+            }
+
+            Button(
+                onClick = onSelect,
+                enabled = enabled && !isCur && !plan.isFreePlan,
+                shape = RoundedCornerShape(10.dp),
+                modifier = Modifier.fillMaxWidth().height(44.dp),
+            ) {
+                if (busy) {
+                    CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
+                } else {
+                    Text(
+                        text = when {
+                            isCur -> if (isFa) "پلن فعلی شما" else "Current plan"
+                            plan.isFreePlan -> if (isFa) "فعال به‌صورت پیش‌فرض" else "Active by default"
+                            plan.upgradeDiscountToman > 0L -> if (isFa) "ارتقا به $title" else "Upgrade to $title"
+                            else -> if (isFa) "انتخاب $title" else "Get $title"
+                        },
+                        fontWeight = FontWeight.Bold,
+                    )
+                }
+            }
+
+            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
+
+            if (prevPlan != null) {
+                val pName = if (isFa) prevPlan.titleFa else prevPlan.titleEn
+                Text(if (isFa) "همه امکانات $pName، به‌علاوه:" else "Everything in $pName, plus:", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
+            }
+            val bullets = buildList {
+                val qLbl = localizeJeffSubPhrase(context, plan.quotaTierLabel)
+                if (qLbl.isNotBlank()) add(if (isFa) "$qLbl در پنجره ${plan.windowHours} ساعته و هفتگی*" else "$qLbl every ${plan.windowHours}h & weekly*")
+                if (prevPlan == null) {
+                    add(if (isFa) "مدل‌ها: ${plan.allowedPacks.joinToString("، ") { packShort(it) }}" else "Models: ${plan.allowedPacks.joinToString(", ") { packShort(it) }}")
+                    add(if (isFa) "در دسترس روی ویندوز، اوبونتو و اندروید" else "Available on Windows, Ubuntu & Android")
+                } else {
+                    val added = plan.allowedPacks.filter { it !in prevPlan.allowedPacks }
+                    if (added.isNotEmpty()) add(if (isFa) "دسترسی به ${added.joinToString("، ") { "Jeff 4.0 ${packShort(it)}" }}" else "Unlocks ${added.joinToString(", ") { "Jeff 4.0 ${packShort(it)}" }}")
+                }
+                val imgLbl = localizeJeffSubPhrase(context, plan.imageAccess)
+                if (imgLbl.isNotBlank() && (prevPlan == null || imgLbl != localizeJeffSubPhrase(context, prevPlan.imageAccess))) {
+                    add(if (isFa) "تصویر و ویرایش: $imgLbl" else "Images: $imgLbl")
+                }
+                if (plan.allowVideo && (prevPlan == null || !prevPlan.allowVideo)) {
+                    val vLbl = localizeJeffSubPhrase(context, plan.videoAccess)
+                    add(if (isFa) "تولید ویدیو: $vLbl" else "Video generation: $vLbl")
+                }
+                if (plan.allowAudioVideoInput && (prevPlan == null || !prevPlan.allowAudioVideoInput)) {
+                    add(if (isFa) "تحلیل فایل صوتی و ویدیویی" else "Audio & video file analysis")
+                }
+            }
+            bullets.forEach { line ->
+                Text("✓  $line", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        }
+    }
+}
+
+@Composable
+private fun JeffSubscriptionUsageCard(
+    sub: JeffActiveSubscription,
+    isFa: Boolean,
+    switching: Boolean,
+    onSwitchMode: (String) -> Unit,
+) {
+    val context = LocalContext.current
+    val pTitle = if (isFa) sub.titleFa.ifBlank { sub.planKey } else sub.titleEn.ifBlank { sub.planKey.replaceFirstChar { it.uppercase() } }
+    val stColor = when (sub.state) { "normal" -> Color(0xFF34D399); "light" -> Color(0xFFFBBF24); else -> Color(0xFFF87171) }
+    val stText = when (sub.state) {
+        "normal" -> if (isFa) "سرعت کامل" else "Full speed"
+        "light" -> if (isFa) "حالت سبک موقت" else "Lightweight mode"
+        else -> if (isFa) "سقف دوره تکمیل" else "Cap reached"
+    }
+
+    Card(
+        shape = RoundedCornerShape(16.dp),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(pTitle, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleSmall)
+                Surface(shape = RoundedCornerShape(999.dp), color = stColor.copy(alpha = 0.16f)) {
+                    Text(stText, fontSize = 11.sp, fontWeight = FontWeight.Bold, color = stColor, modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp))
+                }
+                Spacer(Modifier.weight(1f))
+                if (switching) CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
+            }
+
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                listOf("subscription" to (if (isFa) "اشتراک" else "Subscription"), "payg" to (if (isFa) "کیف پول ۳ ساله" else "3-Year Wallet")).forEach { (mk, lbl) ->
+                    val act = sub.billingMode == mk
+                    Surface(
+                        onClick = { if (!act && !switching) onSwitchMode(mk) },
+                        shape = RoundedCornerShape(9.dp),
+                        color = if (act) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceContainerHigh,
+                        modifier = Modifier.weight(1f),
+                    ) {
+                        Box(Modifier.padding(vertical = 7.dp), contentAlignment = Alignment.Center) {
+                            Text(lbl, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = if (act) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface)
+                        }
+                    }
+                }
+            }
+
+            @Composable
+            fun meter(lbl: String, pct: Double, note: String) {
+                val c = pct.coerceIn(0.0, 100.0).toFloat() / 100f
+                val clr = when { c >= 0.95f -> Color(0xFFF87171); c >= 0.75f -> Color(0xFFFBBF24); else -> Color(0xFF38BDF8) }
+                Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                        Text(lbl, fontSize = 11.5.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text("${(c * 100).toInt()}%", fontSize = 11.5.sp, fontWeight = FontWeight.Bold)
+                    }
+                    LinearProgressIndicator(progress = { c }, color = clr, modifier = Modifier.fillMaxWidth().height(6.dp))
+                    if (note.isNotBlank()) Text(note, fontSize = 10.5.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+            }
+
+            val pRst = localizeJeffSubPhrase(context, sub.primaryResetInFa)
+            val wRst = localizeJeffSubPhrase(context, sub.weeklyResetInFa)
+            meter(if (isFa) "پنجره ${sub.primaryHours} ساعته" else "${sub.primaryHours}h window", sub.primaryUsedPct, if (pRst.isNotBlank()) "${if (isFa) "بازنشانی:" else "Resets:"} $pRst${if (sub.primaryResetHHMM.isNotBlank()) " (${sub.primaryResetHHMM})" else ""}" else "")
+            meter(if (isFa) "پنجره هفتگی" else "Weekly window", sub.weeklyUsedPct, if (wRst.isNotBlank()) "${if (isFa) "بازنشانی:" else "Resets:"} $wRst" else "")
+            meter(if (isFa) "تصویر و ویرایش" else "Images & edits", sub.imageUsedPct, "${if (sub.imageStatus == "available") (if (isFa) "در دسترس" else "Available") else (if (isFa) "محدود موقت" else "Limited")} · ${localizeJeffSubPhrase(context, sub.imageAccessLabel)}")
+            meter(if (isFa) "ویدیو" else "Video", if (sub.videoAllowed) sub.videoUsedPct else 100.0, if (sub.videoAllowed) (if (sub.videoStatus == "available") (if (isFa) "در دسترس" else "Available") else (if (isFa) "محدود موقت" else "Limited")) else (if (isFa) "غیرفعال" else "Not included"))
+        }
     }
 }

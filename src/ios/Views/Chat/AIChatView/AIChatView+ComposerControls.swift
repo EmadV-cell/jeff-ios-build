@@ -66,7 +66,8 @@ extension AIChatView {
     var inputBottomRow: AnyView {
         let row = HStack(spacing: 12) {
             attachmentMenuButton
-            slashMenuButton
+            if JeffModeManager.shared.isDoMode { slashMenuButton }
+            jeffModeTogglePill
             if vm.editingMessageIndex != nil { editExitButton }
             Spacer()
             // Mutually exclusive with editExitButton: while editing a past
@@ -208,6 +209,11 @@ extension AIChatView {
                : AppLocalized("Off", comment: "VoiceOver value for the read-replies toggle when disabled")
         ))
         .accessibilityHint(Text("Toggles reading replies aloud", comment: "VoiceOver hint for the read-replies toggle"))
+    }
+
+
+    private var jeffModeTogglePill: some View {
+        JeffModeTogglePillView()
     }
 
     /// `/` button that opens the slash command menu.
@@ -531,5 +537,34 @@ extension AIChatView {
             ? min(max(UIScreen.main.bounds.height * composerHeightFraction,
                       Self.composerDefaultHeight), composerMaxHeight)
             : Self.composerDefaultHeight
+    }
+}
+
+struct JeffModeTogglePillView: View {
+    @ObservedObject private var mgr = JeffModeManager.shared
+    private var isFa: Bool { JeffL10n.isPersian }
+    var body: some View {
+        HStack(spacing: 2) {
+            modeBtn(title: isFa ? "چت" : "Chat", icon: "bubble.left", selected: !mgr.isDoMode) {
+                if mgr.isDoMode { withAnimation(.spring(response: 0.25, dampingFraction: 0.85)) { mgr.mode = .chat } }
+            }
+            modeBtn(title: isFa ? "انجام" : "Do", icon: "terminal", selected: mgr.isDoMode) {
+                if !mgr.isDoMode { withAnimation(.spring(response: 0.25, dampingFraction: 0.85)) { mgr.mode = .doMode } }
+            }
+        }
+        .padding(3)
+        .background(Color(UIColor.tertiarySystemFill), in: Capsule())
+        .overlay(Capsule().stroke(Color.primary.opacity(0.08), lineWidth: 0.8))
+    }
+    private func modeBtn(title: String, icon: String, selected: Bool, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            HStack(spacing: 4) {
+                Image(systemName: icon).font(.system(size: 10.5, weight: .semibold))
+                Text(title).font(.system(size: 11.5, weight: selected ? .bold : .medium))
+            }
+            .padding(.horizontal, 9).padding(.vertical, 5)
+            .background(selected ? (mgr.isDoMode ? Color.cyan.opacity(0.22) : Color.primary.opacity(0.14)) : Color.clear, in: Capsule())
+            .foregroundStyle(selected ? (mgr.isDoMode ? Color.cyan : Color.primary) : Color.secondary)
+        }.buttonStyle(.plain)
     }
 }

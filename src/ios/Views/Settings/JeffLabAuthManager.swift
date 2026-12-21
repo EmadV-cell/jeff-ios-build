@@ -108,6 +108,8 @@ final class JeffLabAuthManager: ObservableObject {
     @Published private(set) var banReason: String? = nil
     @Published private(set) var user: JeffUserInfo? = nil
     @Published private(set) var wallet: JeffWalletInfo? = nil
+    @Published private(set) var subscription: JeffActiveSubscription? = nil
+    @Published private(set) var plansCatalog: [JeffSubPlan] = []
     @Published private(set) var models: [JeffRemoteModel] = []
     @Published private(set) var lastSyncedAt: Date? = nil
     @Published private(set) var lastError: String? = nil
@@ -399,7 +401,7 @@ final class JeffLabAuthManager: ObservableObject {
 
     // ─── 6. Bootstrap Sync & Auto-Provisioning ────────────────────────────────
     @discardableResult
-    func syncAndProvision(silent: Bool = false) async -> Bool {
+    func syncAndProvision() async -> Bool {
         let savedToken = sessionToken
         if savedToken.isEmpty {
             initialized = true
@@ -411,14 +413,12 @@ final class JeffLabAuthManager: ObservableObject {
             return false
         }
 
-        if !silent {
-            initialized = true
-            hasSavedSession = true
-            loading = true
-            lastError = nil
-            startupErrorType = .none
-            startupErrorMessage = nil
-        }
+        initialized = true
+        hasSavedSession = true
+        loading = true
+        lastError = nil
+        startupErrorType = .none
+        startupErrorMessage = nil
 
         do {
             let req = try makeJSONRequest(path: "/api/v1/jeffgram/bootstrap", method: "GET", bearer: savedToken)
@@ -443,26 +443,22 @@ final class JeffLabAuthManager: ObservableObject {
             }
 
             guard (200...299).contains(code), let json = obj else {
-                if !silent {
-                    let detail = obj?["detail"] as? String
-                    let (errType, errMsg) = classifyHttpStatus(code, detail: detail)
-                    loading = false
-                    lastError = errMsg
-                    startupErrorType = errType
-                    startupErrorMessage = errMsg
-                }
+                let detail = obj?["detail"] as? String
+                let (errType, errMsg) = classifyHttpStatus(code, detail: detail)
+                loading = false
+                lastError = errMsg
+                startupErrorType = errType
+                startupErrorMessage = errMsg
                 return false
             }
 
             return await applyBootstrap(json)
         } catch {
-            if !silent {
-                let (errType, errMsg) = classifyError(error)
-                loading = false
-                lastError = errMsg
-                startupErrorType = errType
-                startupErrorMessage = errMsg
-            }
+            let (errType, errMsg) = classifyError(error)
+            loading = false
+            lastError = errMsg
+            startupErrorType = errType
+            startupErrorMessage = errMsg
             return false
         }
     }
@@ -548,6 +544,9 @@ final class JeffLabAuthManager: ObservableObject {
         self.banReason = nil
         self.user = parsedUser
         self.wallet = parsedWallet
+        if let subObj = data["subscription"] as? [String: Any] {
+            self.subscription = parseSubscription(subObj)
+        }
         self.models = merged
         self.lastSyncedAt = Date()
         self.lastError = nil
@@ -588,12 +587,7 @@ final class JeffLabAuthManager: ObservableObject {
                 guard let id = (item["id"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines), !id.isEmpty else {
                     return nil
                 }
-                let disp = ((item["display_name"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines)).flatMap { $0.isEmpty ? nil : $0 }
-                    ?? ((item["name"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines)).flatMap { $0.isEmpty ? nil : $0 }
-                    ?? id
-                let ctx = (item["context_length"] as? NSNumber)?.intValue ?? (item["context_window"] as? NSNumber)?.intValue
-                let maxOut = (item["max_output_tokens"] as? NSNumber)?.intValue ?? (item["max_tokens"] as? NSNumber)?.intValue
-                return JeffRemoteModel(id: id, name: disp, contextLength: ctx, maxOutputTokens: maxOut)
+                return JeffRemoteModel(id: id, name: id)
             }
         } catch {
             return []
@@ -612,6 +606,14 @@ final class JeffLabAuthManager: ObservableObject {
                 order.append(m.id)
                 byId[m.id] = m
             }
+        }
+        if order.isEmpty {
+            return [
+                JeffRemoteModel(id: "jeff-4.0-lite", name: "Jeff 4.0 Lite", contextLength: 1_048_576, maxOutputTokens: 128_000),
+                JeffRemoteModel(id: "jeff-4.0-thund", name: "Jeff 4.0 Thund", contextLength: 1_048_576, maxOutputTokens: 128_000),
+                JeffRemoteModel(id: "jeff-4.0-max", name: "Jeff 4.0 Max", contextLength: 1_048_576, maxOutputTokens: 128_000),
+                JeffRemoteModel(id: "jeff-4.0-ultra", name: "Jeff 4.0 Ultra", contextLength: 1_048_576, maxOutputTokens: 128_000),
+            ]
         }
         return order.compactMap { byId[$0] }
     }
@@ -666,22 +668,20 @@ final class JeffLabAuthManager: ObservableObject {
             .filter { $0.providerInstanceId == JEFF_PROVIDER_ID }
             .map(\.id)
 
-        let targetGroup = ModelGroup(
-            id: JEFF_DEFAULT_GROUP_ID,
-            name: "Jeff",
-            memberEntryIds: entryIds,
-            strategy: .fallback,
-            fallbackStrategy: .limited
-        )
         if !entryIds.isEmpty {
+            let targetGroup = ModelGroup(
+                id: JEFF_DEFAULT_GROUP_ID,
+                name: "Jeff",
+                memberEntryIds: entryIds,
+                strategy: .fallback,
+                fallbackStrategy: .limited
+            )
             if store.config.modelGroups.contains(where: { $0.id == JEFF_DEFAULT_GROUP_ID }) {
                 store.updateGroup(targetGroup, orderReason: "jeff-sync")
             } else {
                 store.addGroup(targetGroup)
             }
             store.defaultPrimaryGroupId = JEFF_DEFAULT_GROUP_ID
-        } else if store.config.modelGroups.contains(where: { $0.id == JEFF_DEFAULT_GROUP_ID }) {
-            store.updateGroup(targetGroup, orderReason: "jeff-sync")
         }
     }
 
@@ -703,6 +703,8 @@ final class JeffLabAuthManager: ObservableObject {
         banReason = nil
         user = nil
         wallet = nil
+        subscription = nil
+        plansCatalog = []
         models = []
         startupErrorType = .none
         startupErrorMessage = nil
@@ -784,19 +786,6 @@ final class JeffLabAuthManager: ObservableObject {
             let rawPlans = obj["subscription_plans"] as? [[String: Any]] ?? []
             let plans: [JeffPricingPlan] = rawPlans.map { p in
                 let est = p["estimates"] as? [String: Any] ?? [:]
-                let rawDynModels = est["models"] as? [[String: Any]] ?? []
-                let dynEstimates: [JeffPlanModelEstimate] = rawDynModels.compactMap { mo in
-                    guard let mk = (mo["model_key"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines), !mk.isEmpty else {
-                        return nil
-                    }
-                    let dn = ((mo["display_name"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines)).flatMap { $0.isEmpty ? nil : $0 } ?? mk
-                    return JeffPlanModelEstimate(
-                        modelKey: mk,
-                        displayName: dn,
-                        estimatedCount: intVal(mo, "estimated_count", 0),
-                        shortUnit: (mo["short_unit"] as? String) ?? ""
-                    )
-                }
                 return JeffPricingPlan(
                     planKey: (p["plan_key"] as? String) ?? "",
                     usd: intVal(p, "usd", 0),
@@ -808,8 +797,7 @@ final class JeffLabAuthManager: ObservableObject {
                     payableToman: int64Val(p, "payable_toman", 0),
                     clearMessages: intVal(est, "clear_messages", 0),
                     deepTasks: intVal(est, "deep_tasks", 0),
-                    maxAnalyses: intVal(est, "max_analyses", 0),
-                    modelEstimates: dynEstimates
+                    maxAnalyses: intVal(est, "max_analyses", 0)
                 )
             }
 
@@ -1107,6 +1095,179 @@ final class JeffLabAuthManager: ObservableObject {
         }
     }
 
+
+    // ─── 6c. Jeff 4.0 Subscriptions (Catalog, Live Usage, Checkout, Billing Mode) ───
+    private func parseSubscription(_ obj: [String: Any]?) -> JeffActiveSubscription? {
+        guard let obj else { return nil }
+        let enrolled = (obj["enrolled"] as? Bool) ?? false
+        guard enrolled else { return nil }
+        let pw = obj["primary_window"] as? [String: Any] ?? [:]
+        let ww = obj["weekly_window"] as? [String: Any] ?? [:]
+        let mw = obj["monthly_window"] as? [String: Any] ?? [:]
+        let im = obj["images"] as? [String: Any] ?? [:]
+        let vd = obj["videos"] as? [String: Any] ?? [:]
+        let packs = obj["allowed_packs"] as? [String] ?? []
+        return JeffActiveSubscription(
+            enrolled: true,
+            planKey: (obj["plan_key"] as? String) ?? "free",
+            titleFa: (obj["title_fa"] as? String) ?? "",
+            titleEn: (obj["title_en"] as? String) ?? "",
+            isFree: (obj["is_free"] as? Bool) ?? false,
+            state: ((obj["state"] as? String) ?? "normal").lowercased(),
+            billingMode: ((obj["billing_mode"] as? String) ?? "subscription").lowercased(),
+            expiresAtJalali: (obj["expires_at_jalali"] as? String) ?? "",
+            allowedPacks: packs,
+            primaryHours: (pw["hours"] as? NSNumber)?.intValue ?? 5,
+            primaryUsedPct: (pw["used_pct"] as? NSNumber)?.doubleValue ?? 0.0,
+            primaryResetInFa: (pw["reset_in_fa"] as? String) ?? "",
+            primaryResetHHMM: (pw["reset_hhmm"] as? String) ?? "",
+            weeklyUsedPct: (ww["used_pct"] as? NSNumber)?.doubleValue ?? 0.0,
+            weeklyResetInFa: (ww["reset_in_fa"] as? String) ?? "",
+            monthlyUsedPct: (mw["used_pct"] as? NSNumber)?.doubleValue ?? 0.0,
+            imageUsedPct: (im["used_pct"] as? NSNumber)?.doubleValue ?? 0.0,
+            imageStatus: ((im["status"] as? String) ?? "available").lowercased(),
+            imageAccessLabel: (im["access_label"] as? String) ?? "",
+            videoAllowed: (vd["allowed"] as? Bool) ?? false,
+            videoUsedPct: (vd["used_pct"] as? NSNumber)?.doubleValue ?? 0.0,
+            videoStatus: ((vd["status"] as? String) ?? "unavailable").lowercased(),
+            videoAccessLabel: (vd["access_label"] as? String) ?? ""
+        )
+    }
+
+    func fetchPlansCatalog(lang: String = "en") async -> Result<[JeffSubPlan], JeffAuthError> {
+        let normLang = lang.lowercased().hasPrefix("fa") ? "fa" : "en"
+        guard let url = URL(string: "\(JEFF_SITE_ORIGIN)/api/v1/plans/catalog?lang=\(normLang)&_t=\(Int(Date().timeIntervalSince1970 * 1000))") else {
+            return .failure(JeffAuthError(message: "Invalid catalog URL"))
+        }
+        var req = URLRequest(url: url)
+        req.httpMethod = "GET"
+        req.setValue("application/json", forHTTPHeaderField: "Accept")
+        req.setValue("no-store", forHTTPHeaderField: "Cache-Control")
+        let tok = sessionToken
+        if !tok.isEmpty { req.setValue("Bearer \(tok)", forHTTPHeaderField: "Authorization") }
+        do {
+            let (data, resp) = try await session.data(for: req)
+            let code = (resp as? HTTPURLResponse)?.statusCode ?? 0
+            let obj = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] ?? [:]
+            guard (200...299).contains(code), (obj["ok"] as? Bool) == true else {
+                return .failure(JeffAuthError(message: (obj["detail"] as? String) ?? "Unable to load plans."))
+            }
+            if let curSub = parseSubscription(obj["current_subscription"] as? [String: Any]) {
+                self.subscription = curSub
+            }
+            let arr = obj["plans"] as? [[String: Any]] ?? []
+            let parsed: [JeffSubPlan] = arr.map { p in
+                JeffSubPlan(
+                    planKey: (p["plan_key"] as? String) ?? "",
+                    titleFa: (p["title_fa"] as? String) ?? "",
+                    titleEn: (p["title_en"] as? String) ?? "",
+                    subtitleFa: (p["subtitle_fa"] as? String) ?? "",
+                    isPopular: (p["is_popular"] as? Bool) ?? false,
+                    isFreePlan: (p["is_free_plan"] as? Bool) ?? false,
+                    isCurrent: (p["is_current"] as? Bool) ?? false,
+                    priceToman: (p["price_toman"] as? NSNumber)?.int64Value ?? 0,
+                    upgradeDiscountToman: (p["upgrade_discount_toman"] as? NSNumber)?.int64Value ?? 0,
+                    subtotalToman: (p["subtotal_toman"] as? NSNumber)?.int64Value ?? 0,
+                    windowHours: (p["window_hours"] as? NSNumber)?.intValue ?? 5,
+                    allowedPacks: (p["allowed_packs"] as? [String]) ?? [],
+                    allowVideo: (p["allow_video"] as? Bool) ?? false,
+                    allowPdfInput: (p["allow_pdf_input"] as? Bool) ?? false,
+                    allowAudioVideoInput: (p["allow_audio_video_input"] as? Bool) ?? false,
+                    quotaTierLabel: (p["quota_tier_label"] as? String) ?? "",
+                    imageAccess: (p["image_access"] as? String) ?? "",
+                    videoAccess: (p["video_access"] as? String) ?? "",
+                    speedLabel: (p["speed_label"] as? String) ?? "",
+                    priorityLabel: (p["priority_label"] as? String) ?? "",
+                    featuresFa: (p["features_fa"] as? [String]) ?? []
+                )
+            }
+            self.plansCatalog = parsed
+            return .success(parsed)
+        } catch {
+            return .failure(JeffAuthError(message: classifyError(error).1))
+        }
+    }
+
+    func fetchSubscriptionStatus() async -> Result<JeffActiveSubscription?, JeffAuthError> {
+        let tok = sessionToken
+        guard !tok.isEmpty else { return .success(nil) }
+        do {
+            let req = try makeJSONRequest(path: "/api/v1/subscription/status", method: "GET", bearer: tok)
+            let (data, resp) = try await session.data(for: req)
+            let code = (resp as? HTTPURLResponse)?.statusCode ?? 0
+            let obj = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] ?? [:]
+            guard (200...299).contains(code), (obj["ok"] as? Bool) == true else {
+                return .failure(JeffAuthError(message: (obj["detail"] as? String) ?? "Unable to load subscription."))
+            }
+            let sub = parseSubscription(obj["subscription"] as? [String: Any])
+            self.subscription = sub
+            return .success(sub)
+        } catch {
+            return .failure(JeffAuthError(message: classifyError(error).1))
+        }
+    }
+
+    func createSubscriptionOrder(planKey: String) async -> Result<JeffPaymentOrderResult, JeffAuthError> {
+        let tok = sessionToken
+        guard !tok.isEmpty else {
+            return .failure(JeffAuthError(message: "ابتدا وارد حساب کاربری شوید."))
+        }
+        let body: [String: Any] = [
+            "plan_key": planKey.lowercased(),
+            "source": "app",
+            "return_origin": "ir.jefflab.app://payment/callback",
+        ]
+        do {
+            let req = try makeJSONRequest(path: "/api/v1/subscription/create", method: "POST", body: body, bearer: tok)
+            let (data, resp) = try await session.data(for: req)
+            let code = (resp as? HTTPURLResponse)?.statusCode ?? 0
+            let obj = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] ?? [:]
+            let payUrlStr = (obj["payment_url"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+            let orderId = (obj["order_id"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+            guard (200...299).contains(code),
+                  (obj["ok"] as? Bool) == true,
+                  !orderId.isEmpty,
+                  let safeUrl = isSafeJeffPaymentURL(payUrlStr) else {
+                return .failure(JeffAuthError(message: (obj["detail"] as? String) ?? "خطا در ایجاد سفارش اشتراک."))
+            }
+            setPendingPaymentOrderId(orderId)
+            return .success(JeffPaymentOrderResult(
+                orderId: orderId,
+                paymentUrl: safeUrl,
+                subtotalToman: (obj["subtotal_toman"] as? NSNumber)?.int64Value ?? 0,
+                taxToman: (obj["tax_toman"] as? NSNumber)?.int64Value ?? 0,
+                amountToman: (obj["amount_toman"] as? NSNumber)?.int64Value ?? 0,
+                expiresAt: (obj["expires_at"] as? NSNumber)?.int64Value ?? 0
+            ))
+        } catch {
+            return .failure(JeffAuthError(message: classifyError(error).1))
+        }
+    }
+
+    func setBillingMode(_ mode: String) async -> Result<String, JeffAuthError> {
+        let tok = sessionToken
+        guard !tok.isEmpty else {
+            return .failure(JeffAuthError(message: "ابتدا وارد حساب کاربری شوید."))
+        }
+        let target = mode.lowercased() == "payg" ? "payg" : "subscription"
+        do {
+            let req = try makeJSONRequest(path: "/api/v1/subscription/billing-mode", method: "POST", body: ["billing_mode": target], bearer: tok)
+            let (data, resp) = try await session.data(for: req)
+            let code = (resp as? HTTPURLResponse)?.statusCode ?? 0
+            let obj = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] ?? [:]
+            guard (200...299).contains(code), (obj["ok"] as? Bool) == true else {
+                return .failure(JeffAuthError(message: (obj["detail"] as? String) ?? "Unable to switch billing mode."))
+            }
+            if var cur = self.subscription {
+                cur.billingMode = target
+                self.subscription = cur
+            }
+            return .success(target)
+        } catch {
+            return .failure(JeffAuthError(message: classifyError(error).1))
+        }
+    }
+
     // ─── 7. Logout ────────────────────────────────────────────────────────────
     func logout() async {
         let token = sessionToken
@@ -1117,14 +1278,6 @@ final class JeffLabAuthManager: ObservableObject {
         }
         clearLocalSessionAndProviders()
     }
-}
-
-struct JeffPlanModelEstimate: Identifiable, Equatable {
-    var id: String { modelKey }
-    let modelKey: String
-    let displayName: String
-    let estimatedCount: Int
-    let shortUnit: String
 }
 
 struct JeffPricingPlan: Identifiable, Equatable {
@@ -1140,7 +1293,6 @@ struct JeffPricingPlan: Identifiable, Equatable {
     let clearMessages: Int
     let deepTasks: Int
     let maxAnalyses: Int
-    var modelEstimates: [JeffPlanModelEstimate] = []
 }
 
 struct JeffModelCapacity: Identifiable, Equatable {
@@ -1237,4 +1389,201 @@ struct JeffUsageChartData: Equatable {
     let devToman: Int64
     let devRequests: Int
     let activeDevKeys: Int
+}
+
+struct JeffSubPlan: Identifiable, Equatable {
+    var id: String { planKey }
+    let planKey: String
+    let titleFa: String
+    let titleEn: String
+    let subtitleFa: String
+    let isPopular: Bool
+    let isFreePlan: Bool
+    let isCurrent: Bool
+    let priceToman: Int64
+    let upgradeDiscountToman: Int64
+    let subtotalToman: Int64
+    let windowHours: Int
+    let allowedPacks: [String]
+    let allowVideo: Bool
+    let allowPdfInput: Bool
+    let allowAudioVideoInput: Bool
+    let quotaTierLabel: String
+    let imageAccess: String
+    let videoAccess: String
+    let speedLabel: String
+    let priorityLabel: String
+    let featuresFa: [String]
+}
+
+struct JeffActiveSubscription: Equatable {
+    var enrolled: Bool
+    var planKey: String
+    var titleFa: String
+    var titleEn: String
+    var isFree: Bool
+    var state: String
+    var billingMode: String
+    var expiresAtJalali: String
+    var allowedPacks: [String]
+    var primaryHours: Int
+    var primaryUsedPct: Double
+    var primaryResetInFa: String
+    var primaryResetHHMM: String
+    var weeklyUsedPct: Double
+    var weeklyResetInFa: String
+    var monthlyUsedPct: Double
+    var imageUsedPct: Double
+    var imageStatus: String
+    var imageAccessLabel: String
+    var videoAllowed: Bool
+    var videoUsedPct: Double
+    var videoStatus: String
+    var videoAccessLabel: String
+}
+
+// MARK: - Jeff 4.0 Mode Manager (Do = Full Agentic / Chat = Pure Lightweight Chat)
+enum JeffChatMode: String, CaseIterable {
+    case doMode = "do"
+    case chat = "chat"
+}
+
+@MainActor
+final class JeffModeManager: ObservableObject {
+    static let shared = JeffModeManager()
+    private static let defaultsKey = "jeff_chat_mode_v4"
+
+    @Published var mode: JeffChatMode {
+        didSet {
+            UserDefaults.standard.set(mode.rawValue, forKey: Self.defaultsKey)
+        }
+    }
+
+    private init() {
+        let raw = UserDefaults.standard.string(forKey: Self.defaultsKey) ?? "do"
+        self.mode = raw == "chat" ? .chat : .doMode
+    }
+
+    var isDoMode: Bool { mode == .doMode }
+    var wireValue: String { mode.rawValue }
+
+    nonisolated static var currentWireValue: String {
+        let raw = UserDefaults.standard.string(forKey: defaultsKey) ?? "do"
+        return raw == "chat" ? "chat" : "do"
+    }
+
+    nonisolated static var currentIsDoMode: Bool {
+        currentWireValue == "do"
+    }
+
+    func toggle() {
+        mode = isDoMode ? .chat : .doMode
+    }
+
+    static func suggestedPrompts(for modelId: String, isDo: Bool, isFa: Bool) -> [(title: String, prompt: String, icon: String)] {
+        let mk = modelId.lowercased()
+        if mk.contains("ultra") {
+            if isDo {
+                return isFa ? [
+                    ("ساخت پروژه کامل", "یک اپلیکیشن وب مدرن چندصفحه‌ای با HTML/CSS/JS بساز و تستش کن.", "sparkles"),
+                    ("تحلیل فایل و رسانه", "فایل یا ویدیویی که می‌فرستم را دقیق تحلیل و خلاصه اجرایی تهیه کن.", "film"),
+                    ("ممیزی عمیق کد", "ساختار پوشه فعلی را بررسی کن و باگ‌های امنیتی و کارایی را گزارش بده.", "shield.checkerboard"),
+                    ("تحقیق چندمرحله‌ای", "مقایسه فنی جامع برای انتخاب معماری سرور مقیاس‌پذیر آماده کن.", "chart.bar.doc.horizontal"),
+                ] : [
+                    ("Build a complete web app", "Build a polished multi-section web app in workspace and verify it runs cleanly.", "sparkles"),
+                    ("Analyze media & docs", "Inspect the file, audio, or video I share and write an executive summary.", "film"),
+                    ("Deep security audit", "Audit the workspace files for security, memory, and performance bottlenecks.", "shield.checkerboard"),
+                    ("Multi-step research", "Compare scalable cloud architectures and produce a structured decision table.", "chart.bar.doc.horizontal"),
+                ]
+            }
+            return isFa ? [
+                ("حل مسئله پیچیده", "یک الگوریتم بهینه برای زمان‌بندی تسک‌ها با توضیح ریاضی طراحی کن.", "brain"),
+                ("معماری سیستم", "معماری میکروسرویس برای ۱۰۰ هزار کاربر هم‌زمان را کامل طراحی کن.", "cpu"),
+                ("نگارش تخصصی", "یک طرح فنی و تجاری جامع برای معرفی محصول AI بنویس.", "doc.text"),
+                ("تصویر حرفه‌ای", "یک تصویر سینمایی با نورپردازی حرفه‌ای برای صفحه اول محصولم بساز.", "photo"),
+            ] : [
+                ("Deep reasoning", "Design an optimal scheduling algorithm with clear complexity trade-offs.", "brain"),
+                ("System architecture", "Architect a fault-tolerant backend capable of handling 100k concurrent users.", "cpu"),
+                ("Executive writing", "Draft a crisp technical specification and launch brief for an AI product.", "doc.text"),
+                ("Studio image", "Create a minimalist, studio-lit hero image for a modern tech website.", "photo"),
+            ]
+        }
+        if mk.contains("max") {
+            if isDo {
+                return isFa ? [
+                    ("کدنویسی و تست", "یک اسکریپت پایتون کامل برای پردازش داده بنویس و در ترمینال اجرا کن.", "terminal"),
+                    ("بررسی PDF حجیم", "سند PDF داخل پوشه را بخوان و نکات کلیدی را فهرست کن.", "doc.richtext"),
+                    ("رفع خطای پروژه", "لاگ خطاهای فعلی را پیدا کن، دلیل ریشه‌ای را بگو و اصلاحش کن.", "wrench.and.screwdriver"),
+                    ("تولید داکیومنت", "برای فایل‌های موجود مستندات Markdown تمیز و خوانا تولید کن.", "book"),
+                ] : [
+                    ("Code & run tests", "Write a Python data pipeline script in the workspace and run it.", "terminal"),
+                    ("Analyze long PDF", "Read the PDF in attachments and extract every key finding and number.", "doc.richtext"),
+                    ("Debug workspace", "Find the root cause of errors in the project files and fix them.", "wrench.and.screwdriver"),
+                    ("Generate docs", "Create clean Markdown documentation summarizing the current workspace.", "book"),
+                ]
+            }
+            return isFa ? [
+                ("مهندسی نرم‌افزار", "این کلاس را از نظر خوانایی، خطاهای لبه‌ای و سرعت بهینه بازنویسی کن.", "chevron.left.forwardslash.chevron.right"),
+                ("تحلیل دقیق", "مزایا و معایب این تصمیم فنی را به‌صورت جدولی و بی‌طرف بررسی کن.", "list.bullet.rectangle"),
+                ("تولید تصویر باکیفیت", "یک پوستر مینیمال و مدرن با تم تیره برای معرفی محصول بساز.", "photo.artframe"),
+                ("ترجمه تخصصی", "این متن فنی انگلیسی را روان و دقیق به فارسی مهندسی برگردان.", "globe"),
+            ] : [
+                ("Refactor code", "Review and refactor my snippet for edge cases, clarity, and speed.", "chevron.left.forwardslash.chevron.right"),
+                ("Deep comparison", "Compare the trade-offs of two approaches in a structured table.", "list.bullet.rectangle"),
+                ("Create poster", "Generate a sleek dark-mode editorial poster for a software launch.", "photo.artframe"),
+                ("Technical summary", "Distill a dense technical article into crisp actionable takeaways.", "globe"),
+            ]
+        }
+        if mk.contains("thund") {
+            if isDo {
+                return isFa ? [
+                    ("اجرای دستور لینوکس", "وضعیت فایل‌ها و فضای پوشه workspace را بررسی و گزارش بده.", "terminal"),
+                    ("جستجو و خلاصه وب", "آخرین روش‌های بهینه‌سازی سرعت وب را پیدا و جمع‌بندی کن.", "magnifyingglass"),
+                    ("تبدیل و مرتب‌سازی", "فایل‌های CSV داخل پوشه را تمیز و نمودار خلاصه بساز.", "tablecells"),
+                    ("ویرایش سریع فایل", "یک صفحه HTML واکنش‌گرا و تمیز بساز و پیش‌نمایش بده.", "doc.badge.gearshape"),
+                ] : [
+                    ("Run Linux task", "Inspect workspace files, disk layout, and report a quick status.", "terminal"),
+                    ("Search & summarize", "Look up best practices for mobile API caching and summarize.", "magnifyingglass"),
+                    ("Clean CSV data", "Parse a CSV in workspace and generate a clean summary report.", "tablecells"),
+                    ("Build quick UI", "Create a clean responsive HTML landing card and preview it.", "doc.badge.gearshape"),
+                ]
+            }
+            return isFa ? [
+                ("کدنویسی چابک", "یک کامپوننت مدرن و آماده استفاده با توضیحات کوتاه بنویس.", "bolt"),
+                ("طرح تحقیق", "ساختار یک مقاله یا گزارش پژوهشی کامل را مرحله‌به‌مرحله بچین.", "list.number"),
+                ("ساخت تصویر و ادیت", "یک آیکون هندسی مینیمال آبی‌رنگ روی پس‌زمینه تیره طراحی کن.", "wand.and.stars"),
+                ("نوشتن ایمیل حرفه‌ای", "یک ایمیل رسمی و کوتاه برای پیگیری همکاری تجاری تنظیم کن.", "envelope"),
+            ] : [
+                ("Fast coding", "Write a clean, reusable component with minimal dependencies.", "bolt"),
+                ("Research outline", "Outline a concise, well-structured technical research report.", "list.number"),
+                ("Design an image", "Generate a clean geometric minimal icon on a dark background.", "wand.and.stars"),
+                ("Polish email", "Rewrite a draft into a crisp, confident professional email.", "envelope"),
+            ]
+        }
+        // Jeff 4.0 Lite
+        if isDo {
+            return isFa ? [
+                ("مدیریت فایل‌ها", "لیست فایل‌های فضای کاری را مرتب کن و پوشه‌بندی تمیز بساز.", "folder"),
+                ("اسکریپت سریع", "یک اسکریپت کوتاه شل برای تغییر نام دسته‌ای فایل‌ها بنویس و اجرا کن.", "terminal"),
+                ("خلاصه سریع وب", "محتوای یک لینک را بخوان و ۳ نکته اصلی‌اش را بنویس.", "link"),
+                ("یادداشت ساختاریافته", "متن نامرتب را به یک فایل Markdown منظم تبدیل کن.", "note.text"),
+            ] : [
+                ("Organize files", "List workspace files and organize them into clean folders.", "folder"),
+                ("Quick shell script", "Write and run a quick script to batch-rename files cleanly.", "terminal"),
+                ("Quick web digest", "Fetch a page and extract the top 3 key points.", "link"),
+                ("Clean notes", "Convert rough notes into a tidy Markdown file in workspace.", "note.text"),
+            ]
+        }
+        return isFa ? [
+            ("پاسخ سریع", "تفاوت REST و WebSocket را خیلی ساده و در ۵ خط توضیح بده.", "bolt.fill"),
+            ("ترجمه روان", "این پیام را با لحن طبیعی و حرفه‌ای به انگلیسی ترجمه کن.", "character.bubble"),
+            ("خلاصه‌سازی متن", "این متن طولانی را در چند بولت کوتاه و کاربردی جمع‌بندی کن.", "text.alignleft"),
+            ("ایده و نگارش", "۵ تیتر خلاقانه برای معرفی یک اپلیکیشن هوش مصنوعی پیشنهاد بده.", "lightbulb"),
+        ] : [
+            ("Quick answer", "Explain REST vs WebSockets simply in 5 crisp lines.", "bolt.fill"),
+            ("Smooth translation", "Translate a paragraph into natural, polished English.", "character.bubble"),
+            ("Summarize text", "Condense a long message into short actionable bullets.", "text.alignleft"),
+            ("Draft & ideate", "Suggest 5 sharp headlines for launching an AI assistant app.", "lightbulb"),
+        ]
+    }
 }

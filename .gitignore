@@ -1,0 +1,9 @@
+*.jks
+*.keystore
+*.p12
+*.mobileprovision
+.env
+.env.*
+*.bak
+*.tar.gz
+*.zip

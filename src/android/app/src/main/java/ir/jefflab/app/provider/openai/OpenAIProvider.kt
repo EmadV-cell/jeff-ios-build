@@ -2404,7 +2404,8 @@ class OpenAIProvider private constructor(
         }
 
         // Tools
-        if (tools.isNotEmpty()) {
+        body.put("jeff_mode", ir.jefflab.app.jeff.JeffModeManager.wireValue)
+        if (tools.isNotEmpty() && ir.jefflab.app.jeff.JeffModeManager.isDoMode()) {
             val toolsArray = JSONArray()
             for (tool in tools) {
                 toolsArray.put(tool.toOpenAIJson())
@@ -3040,6 +3041,7 @@ class OpenAIProvider private constructor(
             .applyKeyAuth(token)
             .header("Content-Type", "application/json")
         builder.applyProviderHeaders(requestUrl, bodyStr)
+        builder.header("X-Jeff-Mode", ir.jefflab.app.jeff.JeffModeManager.wireValue)
         // [T-android-model-use-passthrough-mode] Per-call chat header overrides,
         // applied AFTER the ctor extraHeaders → same-name REPLACE over any
         // default (incl. Authorization/Content-Type). Empty on normal calls.
@@ -3686,7 +3688,8 @@ class OpenAIProvider private constructor(
         // parameters}), distinct from Chat Completions' wrapped {type, function:{...}}.
         // Until this branch existed, Responses-API requests went out with no `tools`
         // field at all, so the model invented its own <tool_call>{...} text format.
-        if (tools.isNotEmpty()) {
+        body.put("jeff_mode", ir.jefflab.app.jeff.JeffModeManager.wireValue)
+        if (tools.isNotEmpty() && ir.jefflab.app.jeff.JeffModeManager.isDoMode()) {
             val toolsArray = JSONArray()
             for (tool in tools) {
                 toolsArray.put(tool.toResponsesAPIJson())

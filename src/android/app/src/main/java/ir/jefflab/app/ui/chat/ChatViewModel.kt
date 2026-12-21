@@ -11911,7 +11911,7 @@ class ChatViewModel(
                         currentProvider.streamMessage(
                             requestMessages,
                             loopSystemPrompt, dynamicMaxTokens(currentProvider, dispatchInputTokens),
-                            tools = if (helperWrapUpInjected) emptyList() else agentTools,
+                            tools = if (helperWrapUpInjected || !ir.jefflab.app.jeff.JeffModeManager.isDoMode()) emptyList() else agentTools,
                             // [T-switch-model-thinking-gate] Gate on the provider that
                             // serves THIS turn. selectEntry swaps the class-level
                             // currentModel mid-turn while the turn keeps its local
@@ -16250,6 +16250,11 @@ class ChatViewModel(
         // Pre-T122 the prompt embedded `Current time: yyyy-MM-dd HH:mm` mid-base,
         // which guaranteed cache misses across minute boundaries — even a quick
         // follow-up could land on a different minute and pay full ingestion.
+        ir.jefflab.app.jeff.JeffModeManager.init(context)
+        if (!ir.jefflab.app.jeff.JeffModeManager.isDoMode() && helperConfig == null) {
+            val isFa = context.resources.configuration.locales[0]?.language?.lowercase() == "fa"
+            return ir.jefflab.app.jeff.JeffModeManager.cleanChatSystemPrompt(isFa)
+        }
         val today = java.time.LocalDate.now()
         val dateStr = today.format(java.time.format.DateTimeFormatter.ISO_LOCAL_DATE)
         val tzId = java.util.TimeZone.getDefault().id

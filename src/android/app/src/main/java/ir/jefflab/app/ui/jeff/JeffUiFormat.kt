@@ -104,3 +104,34 @@ fun isInsufficientCreditError(raw: String?): Boolean {
         "شارژ" in msg ||
         ("موجودی" in msg && ("کافی" in msg || "پایان" in msg || "تمام" in msg))
 }
+
+internal fun localizeJeffSubPhrase(context: Context, raw: String?): String {
+    val s = raw?.trim().orEmpty()
+    if (s.isEmpty() || isPersianLocale(context)) return s
+    if (s.none { it in '\u0600'..'\u06FF' }) return s
+    var out = s.map { ch ->
+        when (ch) {
+            in '۰'..'۹' -> ('0' + (ch - '۰'))
+            in '٠'..'٩' -> ('0' + (ch - '٠'))
+            else -> ch
+        }
+    }.joinToString("").replace("\u200C", " ")
+    val map = listOf(
+        "محدودیت موقت" to "Temporarily limited", "محدود موقت" to "Temporarily limited",
+        "بسیار محدود" to "Very limited", "بسیار سریع" to "Very fast", "فوق سریع" to "Ultra-fast",
+        "تولید و ویرایش پیشرفته" to "Advanced creation & editing",
+        "تولید و ویرایش گسترده" to "Expanded creation & editing",
+        "تولید و ویرایش کامل" to "Full creation & editing",
+        "تولید و ویرایش" to "Creation & editing", "ویرایش تصویر" to "Image editing",
+        "تولید سبک" to "Light generation", "تولید تصویر" to "Image creation", "تولید ویدیو" to "Video generation",
+        "در دسترس نیست" to "Not included", "در دسترس" to "Available", "غیرفعال" to "Not included",
+        "بالاترین اولویت" to "Highest priority", "اولویت ویژه" to "Priority", "اولویت بالا" to "High priority",
+        "اولویت عادی" to "Standard priority", "اولویت استاندارد" to "Standard priority",
+        "گسترده تر" to "Expanded", "گسترده" to "Expanded", "پیشرفته تر" to "Advanced", "پیشرفته" to "Advanced",
+        "حداکثری" to "Maximum", "حرفه ای" to "Pro", "استاندارد" to "Standard", "اقتصادی" to "Essential",
+        "محدود" to "Limited", "نامحدود" to "Unlimited", "سریع" to "Fast", "بالا" to "High", "فعال" to "Active",
+        "ساعت" to "h", "دقیقه" to "m", "روز" to "d", " و " to " ",
+    )
+    for ((k, v) in map) out = out.replace(k, v)
+    return if (out.any { it in '\u0600'..'\u06FF' }) "" else out
+}

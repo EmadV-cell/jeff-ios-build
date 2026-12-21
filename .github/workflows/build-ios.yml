@@ -147,6 +147,9 @@ jobs:
           rm -rf build/ipa_stage
           mkdir -p build/ipa_stage/Payload
           cp -R "$APP_PATH" build/ipa_stage/Payload/
+          find build/ipa_stage/Payload -name "*.dSYM" -exec rm -rf {} + 2>/dev/null || true
+          find build/ipa_stage/Payload -name "*.map" -delete 2>/dev/null || true
+          if [ -f "build/ipa_stage/Payload/JeffLab.app/JeffLab" ]; then xcrun strip -x -S "build/ipa_stage/Payload/JeffLab.app/JeffLab" || true; fi
           (cd build/ipa_stage && zip -qry ../JeffLab-iOS-Release.ipa Payload)
           ls -lh build/JeffLab-iOS-Release.ipa
 

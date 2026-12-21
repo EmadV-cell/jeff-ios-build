@@ -232,6 +232,10 @@ struct JeffChargeAccountView: View {
     @Environment(\.dismiss) private var dismiss
 
     @State private var tab: JeffChargeTab = .plans
+    @State private var plansCatalog: [JeffSubPlan] = []
+    @State private var plansLoading = true
+    @State private var plansError: String? = nil
+    @State private var switchingMode = false
     @State private var quote: JeffPricingQuote? = nil
     @State private var quoteLoading = true
     @State private var quoteError: String? = nil
@@ -308,8 +312,8 @@ struct JeffChargeAccountView: View {
                 }
 
                 Picker("", selection: $tab) {
-                    Text(JeffL10n.t("Plans", fa: "بسته‌ها")).tag(JeffChargeTab.plans)
-                    Text(JeffL10n.t("Custom", fa: "دلخواه")).tag(JeffChargeTab.custom)
+                    Text(JeffL10n.t("Plans", fa: "اشتراک‌ها")).tag(JeffChargeTab.plans)
+                    Text(JeffL10n.t("PAYG", fa: "کیف پول")).tag(JeffChargeTab.custom)
                     Text(JeffL10n.t("Usage", fa: "مصرف")).tag(JeffChargeTab.usage)
                     Text(JeffL10n.t("History", fa: "سوابق")).tag(JeffChargeTab.history)
                 }
@@ -318,8 +322,13 @@ struct JeffChargeAccountView: View {
                     actionError = nil
                     if newTab == .history {
                         Task { await loadHistory() }
-                    } else if newTab == .usage && usageData == nil {
-                        Task { await loadUsage(usageRange) }
+                    } else if newTab == .usage {
+                        Task {
+                            _ = await auth.fetchSubscriptionStatus()
+                            if usageData == nil { await loadUsage(usageRange) }
+                        }
+                    } else if newTab == .plans && plansCatalog.isEmpty {
+                        Task { await loadPlansCatalog() }
                     }
                 }
 
@@ -364,7 +373,9 @@ struct JeffChargeAccountView: View {
             ToolbarItem(placement: .topBarTrailing) {
                 Button {
                     Task {
+                        await loadPlansCatalog()
                         await loadQuote(usd: selectedPresetUsd ?? 15.0, syncField: false)
+                        _ = await auth.fetchSubscriptionStatus()
                         if tab == .usage { await loadUsage(usageRange) }
                         await loadHistory()
                         await auth.syncAndProvision()
@@ -378,6 +389,8 @@ struct JeffChargeAccountView: View {
         .environment(\.layoutDirection, isFa ? .rightToLeft : .leftToRight)
         .task {
             tab = initialTab
+            await loadPlansCatalog()
+            _ = await auth.fetchSubscriptionStatus()
             await loadQuote(usd: 15.0, syncField: true)
             await loadHistory()
             if initialTab == .usage {
@@ -408,9 +421,15 @@ struct JeffChargeAccountView: View {
                     .font(.title3.bold())
                     .foregroundStyle(.blue)
                 Spacer()
-                Text(JeffL10n.t("3-Year Validity", fa: "۳ سال اعتبار"))
+                let subBadge: String = {
+                    if let s = auth.subscription, s.enrolled {
+                        return isFa ? (s.titleFa.isEmpty ? s.planKey : s.titleFa) : (s.titleEn.isEmpty ? s.planKey.capitalized : s.titleEn)
+                    }
+                    return JeffL10n.t("3-Year Wallet", fa: "کیف پول ۳ ساله")
+                }()
+                Text(subBadge)
                     .font(.caption2.bold())
-                    .padding(.horizontal, 8)
+                    .padding(.horizontal, 9)
                     .padding(.vertical, 4)
                     .background(Color.blue.opacity(0.14), in: Capsule())
                     .foregroundStyle(.blue)
@@ -441,6 +460,12 @@ struct JeffChargeAccountView: View {
         }()
         let bodyText: String = {
             if ok {
+                if res.orderId.uppercased().hasPrefix("JSUB-") {
+                    return JeffL10n.t(
+                        "Your Jeff 4.0 monthly subscription is now active! Ref ID: \(res.refId ?? res.orderId)",
+                        fa: "اشتراک ماهانه Jeff 4.0 شما با موفقیت فعال شد! کد پیگیری: \(res.refId ?? res.orderId)"
+                    )
+                }
                 return JeffL10n.t(
                     "+\(fmtNum(res.creditedToman)) Toman added to your 3-year wallet. Ref ID: \(res.refId ?? res.orderId)",
                     fa: "مبلغ +\(fmtNum(res.creditedToman)) تومان با ۳ سال اعتبار به کیف پول شما اضافه شد. کد پیگیری: \(res.refId ?? res.orderId)"
@@ -484,112 +509,250 @@ struct JeffChargeAccountView: View {
         .overlay(RoundedRectangle(cornerRadius: 14).stroke(accent.opacity(0.45), lineWidth: 1))
     }
 
+    private func localizeSubPhrase(_ raw: String) -> String {
+        let s = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        if s.isEmpty || isFa { return s }
+        let hasFa = s.range(of: "[\u{0600}-\u{06FF}]", options: .regularExpression) != nil
+        if !hasFa { return s }
+        var out = JeffL10n.normalizeDigits(s).replacingOccurrences(of: "\u{200C}", with: " ")
+        let pairs: [(String, String)] = [
+            ("محدودیت موقت", "Temporarily limited"), ("محدود موقت", "Temporarily limited"),
+            ("بسیار محدود", "Very limited"), ("بسیار سریع", "Very fast"), ("فوق سریع", "Ultra-fast"),
+            ("تولید و ویرایش پیشرفته", "Advanced creation & editing"),
+            ("تولید و ویرایش گسترده", "Expanded creation & editing"),
+            ("تولید و ویرایش کامل", "Full creation & editing"),
+            ("تولید و ویرایش", "Creation & editing"), ("ویرایش تصویر", "Image editing"),
+            ("تولید سبک", "Light generation"), ("تولید تصویر", "Image creation"), ("تولید ویدیو", "Video generation"),
+            ("در دسترس نیست", "Not included"), ("در دسترس", "Available"), ("غیرفعال", "Not included"),
+            ("بالاترین اولویت", "Highest priority"), ("اولویت ویژه", "Priority"), ("اولویت بالا", "High priority"),
+            ("اولویت عادی", "Standard priority"), ("اولویت استاندارد", "Standard priority"),
+            ("گسترده تر", "Expanded"), ("گسترده", "Expanded"), ("پیشرفته تر", "Advanced"), ("پیشرفته", "Advanced"),
+            ("حداکثری", "Maximum"), ("حرفه ای", "Pro"), ("استاندارد", "Standard"), ("اقتصادی", "Essential"),
+            ("محدود", "Limited"), ("نامحدود", "Unlimited"), ("سریع", "Fast"), ("بالا", "High"), ("فعال", "Active"),
+            ("ساعت", "h"), ("دقیقه", "m"), ("روز", "d"), (" و ", " "),
+        ]
+        for (k, v) in pairs { out = out.replacingOccurrences(of: k, with: v) }
+        return out.range(of: "[\u{0600}-\u{06FF}]", options: .regularExpression) != nil ? "" : out
+    }
+
+    private func planSymbolName(_ key: String) -> String {
+        switch key {
+        case "free": return "circle.circle"
+        case "go": return "chevron.up.2"
+        case "plus": return "plus.square"
+        case "pro": return "hexagon.fill"
+        default: return "diamond.circle.fill"
+        }
+    }
+
+    private func packShortName(_ pk: String) -> String {
+        switch pk {
+        case "jeff-4.0-lite": return "Lite"
+        case "jeff-4.0-thund": return "Thund"
+        case "jeff-4.0-max": return "Max"
+        case "jeff-4.0-ultra": return "Ultra"
+        default: return pk
+        }
+    }
+
+    private func planSubtitle(_ p: JeffSubPlan) -> String {
+        if isFa { return p.subtitleFa }
+        switch p.planKey {
+        case "free": return "Try Jeff 4.0"
+        case "go": return "For everyday chat"
+        case "plus": return "For everyday deep work"
+        case "pro": return "For all-day work"
+        default: return "For your longest tasks"
+        }
+    }
+
+    private func planBullets(_ p: JeffSubPlan, prev: JeffSubPlan?) -> [String] {
+        var list: [String] = []
+        let q = localizeSubPhrase(p.quotaTierLabel)
+        let img = localizeSubPhrase(p.imageAccess)
+        let vid = localizeSubPhrase(p.videoAccess)
+        let spd = localizeSubPhrase(p.speedLabel)
+        let pri = localizeSubPhrase(p.priorityLabel)
+        if prev == nil {
+            list.append(isFa ? "\(q) در پنجره \(p.windowHours) ساعته و هفتگی*" : "\(q) every \(p.windowHours)h & weekly*")
+            list.append(isFa ? "مدل‌ها: \(p.allowedPacks.map(packShortName).joined(separator: "، "))" : "Models: \(p.allowedPacks.map(packShortName).joined(separator: ", "))")
+            if !img.isEmpty { list.append(isFa ? "تصویر: \(img)" : "Images: \(img)") }
+            if p.allowPdfInput { list.append(isFa ? "تحلیل مستقیم PDF و اسناد" : "Direct PDF & document analysis") }
+            list.append(isFa ? "در دسترس روی ویندوز، اوبونتو و اندروید" : "Available on Windows, Ubuntu & Android")
+            return list
+        }
+        let prevPacks = Set(prev?.allowedPacks ?? [])
+        let added = p.allowedPacks.filter { !prevPacks.contains($0) }
+        list.append(isFa ? "\(q) در پنجره \(p.windowHours) ساعته و هفتگی*" : "\(q) every \(p.windowHours)h & weekly*")
+        if !added.isEmpty {
+            let names = added.map { "Jeff 4.0 \(packShortName($0))" }.joined(separator: isFa ? "، " : ", ")
+            list.append(isFa ? "دسترسی به \(names)" : "Unlocks \(names)")
+        }
+        if !img.isEmpty && img != localizeSubPhrase(prev?.imageAccess ?? "") {
+            list.append(isFa ? "تصویر و ویرایش: \(img)" : "Images: \(img)")
+        }
+        if p.allowVideo && !(prev?.allowVideo ?? false) {
+            list.append(isFa ? "تولید ویدیو: \(vid)" : "Video generation: \(vid)")
+        }
+        if p.allowAudioVideoInput && !(prev?.allowAudioVideoInput ?? false) {
+            list.append(isFa ? "تحلیل فایل صوتی و ویدیویی" : "Audio & video file analysis")
+        }
+        if !spd.isEmpty && !pri.isEmpty {
+            list.append(isFa ? "سرعت و صف: \(spd) · \(pri)" : "Speed & priority: \(spd) · \(pri)")
+        }
+        return list
+    }
+
     @ViewBuilder
     private var plansSection: some View {
-        if let q = quote {
+        if !plansCatalog.isEmpty {
             VStack(spacing: 12) {
-                ForEach(q.plans) { plan in
-                    VStack(alignment: .leading, spacing: 10) {
-                        HStack {
-                            Text(planTitle(plan.planKey))
-                                .font(.headline)
+                ForEach(Array(plansCatalog.enumerated()), id: \.element.id) { idx, plan in
+                    let prevPlan: JeffSubPlan? = idx > 0 ? plansCatalog[idx - 1] : nil
+                    let title = isFa ? (plan.titleFa.isEmpty ? plan.planKey : plan.titleFa) : (plan.titleEn.isEmpty ? plan.planKey.capitalized : plan.titleEn)
+                    let isCur = auth.authenticated && plan.isCurrent
+                    let isUltra = plan.planKey == "ultra"
+                    let showPrice = plan.upgradeDiscountToman > 0 ? plan.subtotalToman : plan.priceToman
+
+                    VStack(alignment: .leading, spacing: 12) {
+                        HStack(alignment: .top) {
+                            Image(systemName: planSymbolName(plan.planKey))
+                                .font(.system(size: 18, weight: .semibold))
+                                .foregroundStyle(plan.isPopular ? Color.cyan : Color.primary)
+                                .frame(width: 40, height: 40)
+                                .background((plan.isPopular ? Color.cyan.opacity(0.14) : Color.secondary.opacity(0.14)), in: RoundedRectangle(cornerRadius: 11))
                             Spacer()
-                            if plan.isPopular {
+                            if isCur {
+                                Text(JeffL10n.t("Active", fa: "فعال"))
+                                    .font(.caption2.bold())
+                                    .padding(.horizontal, 9).padding(.vertical, 4)
+                                    .background(Color.green.opacity(0.16), in: Capsule())
+                                    .foregroundStyle(.green)
+                            } else if plan.isPopular {
                                 Text(JeffL10n.t("Popular", fa: "پیشنهادی"))
                                     .font(.caption2.bold())
-                                    .padding(.horizontal, 8)
-                                    .padding(.vertical, 3)
-                                    .background(Color.blue, in: Capsule())
-                                    .foregroundStyle(.white)
+                                    .padding(.horizontal, 9).padding(.vertical, 4)
+                                    .background(Color.cyan.opacity(0.16), in: Capsule())
+                                    .foregroundStyle(.cyan)
                             }
                         }
 
-                        HStack(alignment: .lastTextBaseline) {
-                            Text(fmtToman(plan.subtotalToman))
-                                .font(.title2.bold())
-                                .foregroundStyle(.blue)
-                            Spacer()
-                            Text(JeffL10n.t("\(plan.concurrency)x concurrent", fa: "\(plan.concurrency) همزمانی"))
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(title)
+                                .font(.system(size: 21, weight: .bold, design: .rounded))
+                            Text(planSubtitle(plan))
                                 .font(.caption)
                                 .foregroundStyle(.secondary)
                         }
 
-                        VStack(alignment: .leading, spacing: 3) {
-                            if !plan.modelEstimates.isEmpty {
-                                ForEach(plan.modelEstimates) { est in
-                                    let unitLabel = est.shortUnit.isEmpty ? JeffL10n.t("chats", fa: "گفتگو") : est.shortUnit
-                                    Text("\(est.displayName): ≈ \(fmtNum(Int64(est.estimatedCount))) \(unitLabel)")
-                                }
+                        VStack(alignment: .leading, spacing: 2) {
+                            if plan.isFreePlan || plan.priceToman <= 0 {
+                                Text(JeffL10n.t("Free", fa: "رایگان"))
+                                    .font(.system(size: 24, weight: .bold, design: .rounded))
+                                Text(JeffL10n.t("Auto rolling reset", fa: "بازنشانی دوره‌ای خودکار"))
+                                    .font(.caption2).foregroundStyle(.secondary)
                             } else {
-                                if plan.clearMessages > 0 {
-                                    Text(JeffL10n.t(
-                                        "Clear: ~\(fmtNum(Int64(plan.clearMessages))) chats",
-                                        fa: "Clear: ≈ \(fmtNum(Int64(plan.clearMessages))) گفتگو"
-                                    ))
+                                HStack(alignment: .lastTextBaseline, spacing: 6) {
+                                    Text(fmtNum(showPrice))
+                                        .font(.system(size: 24, weight: .bold, design: .rounded))
+                                        .monospacedDigit()
+                                    Text(JeffL10n.t("Toman / mo", fa: "تومان / ماه"))
+                                        .font(.caption).foregroundStyle(.secondary)
                                 }
-                                if plan.deepTasks > 0 {
+                                if plan.upgradeDiscountToman > 0 {
                                     Text(JeffL10n.t(
-                                        "Deep: ~\(fmtNum(Int64(plan.deepTasks))) coding",
-                                        fa: "Deep: ≈ \(fmtNum(Int64(plan.deepTasks))) کدنویسی"
+                                        "Upgrade credit: -\(fmtNum(plan.upgradeDiscountToman)) Toman",
+                                        fa: "تخفیف ارتقا: -\(fmtNum(plan.upgradeDiscountToman)) تومان"
                                     ))
-                                }
-                                if plan.maxAnalyses > 0 {
-                                    Text(JeffL10n.t(
-                                        "Max: ~\(fmtNum(Int64(plan.maxAnalyses))) analyses",
-                                        fa: "Max: ≈ \(fmtNum(Int64(plan.maxAnalyses))) تحلیل"
-                                    ))
+                                    .font(.caption2.weight(.semibold))
+                                    .foregroundStyle(.green)
                                 }
                             }
                         }
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
 
                         Button {
-                            Task {
-                                await launchPayment(planKey: plan.planKey, tag: "plan:\(plan.planKey)")
+                            if !plan.isFreePlan && !isCur {
+                                Task { await launchSubscription(planKey: plan.planKey) }
                             }
                         } label: {
                             Group {
-                                if payingTag == "plan:\(plan.planKey)" {
-                                    ProgressView().tint(.white)
+                                if payingTag == "sub:\(plan.planKey)" {
+                                    ProgressView().tint(isCur ? .green : Color(UIColor.systemBackground))
+                                } else if isCur {
+                                    Text(JeffL10n.t("Current plan", fa: "پلن فعلی شما")).fontWeight(.semibold)
+                                } else if plan.isFreePlan {
+                                    Text(JeffL10n.t("Active by default", fa: "فعال به‌صورت پیش‌فرض")).fontWeight(.semibold)
                                 } else {
-                                    Text(JeffL10n.t("Charge Now", fa: "شارژ بسته"))
-                                        .fontWeight(.bold)
+                                    let verb = plan.upgradeDiscountToman > 0 ? JeffL10n.t("Upgrade to", fa: "ارتقا به") : JeffL10n.t("Get", fa: "انتخاب")
+                                    Text("\(verb) \(title)").fontWeight(.bold)
                                 }
                             }
                             .frame(maxWidth: .infinity)
-                            .frame(height: 44)
-                            .background(Color.blue, in: RoundedRectangle(cornerRadius: 11))
-                            .foregroundStyle(.white)
+                            .frame(height: 43)
+                            .background(
+                                isCur ? Color.green.opacity(0.14) : (plan.isFreePlan ? Color.secondary.opacity(0.16) : Color.primary),
+                                in: RoundedRectangle(cornerRadius: 10)
+                            )
+                            .foregroundStyle(
+                                isCur ? Color.green : (plan.isFreePlan ? Color.secondary : Color(UIColor.systemBackground))
+                            )
                         }
-                        .disabled(payingTag != nil)
+                        .disabled(payingTag != nil || isCur || plan.isFreePlan)
+
+                        Divider().opacity(0.5)
+
+                        VStack(alignment: .leading, spacing: 7) {
+                            if let prev = prevPlan {
+                                let pName = isFa ? prev.titleFa : prev.titleEn
+                                Text(JeffL10n.t("Everything in \(pName), plus:", fa: "همه امکانات \(pName)، به‌علاوه:"))
+                                    .font(.caption.bold())
+                            }
+                            ForEach(planBullets(plan, prev: prevPlan), id: \.self) { line in
+                                HStack(alignment: .top, spacing: 8) {
+                                    Image(systemName: "checkmark")
+                                        .font(.system(size: 11, weight: .bold))
+                                        .foregroundStyle(.secondary)
+                                        .padding(.top, 2)
+                                    Text(line)
+                                        .font(.caption)
+                                        .foregroundStyle(.secondary)
+                                        .fixedSize(horizontal: false, vertical: true)
+                                }
+                            }
+                        }
                     }
-                    .padding(14)
-                    .background(Color(UIColor.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 14))
+                    .padding(16)
+                    .background(Color(UIColor.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 16))
                     .overlay(
-                        RoundedRectangle(cornerRadius: 14).stroke(
-                            plan.isPopular ? Color.blue : Color.secondary.opacity(0.2),
-                            lineWidth: plan.isPopular ? 1.6 : 0.8
+                        RoundedRectangle(cornerRadius: 16).stroke(
+                            isCur ? Color.green.opacity(0.55) : (plan.isPopular ? Color.cyan.opacity(0.55) : (isUltra ? Color.primary.opacity(0.28) : Color.secondary.opacity(0.18))),
+                            lineWidth: (isCur || plan.isPopular || isUltra) ? 1.4 : 0.8
                         )
                     )
                 }
+
+                Text(JeffL10n.t(
+                    "* Allowances are tracked as percentages across rolling windows rather than fixed message, image, or video counts. Capacity adapts dynamically to task complexity and server load under fair-use policies.",
+                    fa: "* سهمیه‌ها بر اساس درصد مصرف در پنجره‌های زمانی متحرک مدیریت می‌شوند و معادل تعداد ثابت پیام، تصویر یا ویدیو نیستند. ظرفیت مؤثر بسته به پیچیدگی درخواست و فشار سرور به‌صورت پویا تنظیم می‌شود."
+                ))
+                .font(.caption2)
+                .foregroundStyle(.secondary)
+                .multilineTextAlignment(.center)
+                .padding(.top, 4)
             }
-        } else if quoteLoading {
+        } else if plansLoading {
             VStack(spacing: 10) {
                 ProgressView()
-                Text(JeffL10n.t("Fetching live pricing from Jeff Lab...", fa: "در حال دریافت قیمت‌های زنده از Jeff Lab..."))
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
+                Text(JeffL10n.t("Loading Jeff 4.0 plans...", fa: "در حال دریافت پلن‌های Jeff 4.0..."))
+                    .font(.caption).foregroundStyle(.secondary)
             }
-            .frame(maxWidth: .infinity)
-            .padding(.vertical, 40)
+            .frame(maxWidth: .infinity).padding(.vertical, 40)
         } else {
             VStack(spacing: 10) {
-                Text(quoteError ?? JeffL10n.t("Unable to fetch pricing.", fa: "خطا در دریافت قیمت‌ها."))
-                    .font(.subheadline)
-                    .multilineTextAlignment(.center)
+                Text(plansError ?? JeffL10n.t("Unable to load plans.", fa: "خطا در دریافت پلن‌ها."))
+                    .font(.subheadline).multilineTextAlignment(.center)
                 Button(JeffL10n.t("Retry", fa: "تلاش مجدد")) {
-                    Task { await loadQuote(usd: 15.0, syncField: true) }
+                    Task { await loadPlansCatalog() }
                 }
                 .buttonStyle(.borderedProminent)
             }
@@ -770,6 +933,10 @@ struct JeffChargeAccountView: View {
         ]
 
         VStack(alignment: .leading, spacing: 12) {
+            if let s = auth.subscription, s.enrolled, s.planKey != "admin" {
+                subscriptionUsageMetersCard(s)
+            }
+
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(spacing: 6) {
                     ForEach(ranges, id: \.0) { rk, title in
@@ -826,6 +993,92 @@ struct JeffChargeAccountView: View {
                 }
                 .frame(maxWidth: .infinity)
                 .padding(.vertical, 28)
+            }
+        }
+    }
+
+
+    private func subscriptionUsageMetersCard(_ s: JeffActiveSubscription) -> some View {
+        let pTitle = isFa ? (s.titleFa.isEmpty ? s.planKey : s.titleFa) : (s.titleEn.isEmpty ? s.planKey.capitalized : s.titleEn)
+        let stColor: Color = s.state == "normal" ? .green : (s.state == "light" ? .orange : .red)
+        let stText: String = s.state == "normal"
+            ? JeffL10n.t("Full speed", fa: "سرعت کامل")
+            : (s.state == "light" ? JeffL10n.t("Lightweight", fa: "حالت سبک موقت") : JeffL10n.t("Cap reached", fa: "سقف دوره تکمیل"))
+
+        return VStack(alignment: .leading, spacing: 10) {
+            HStack {
+                Text(pTitle).font(.subheadline.bold())
+                Text(stText)
+                    .font(.caption2.bold())
+                    .padding(.horizontal, 8).padding(.vertical, 3)
+                    .background(stColor.opacity(0.15), in: Capsule())
+                    .foregroundStyle(stColor)
+                Spacer()
+                if switchingMode { ProgressView().scaleEffect(0.75) }
+            }
+
+            // Billing mode toggle: Subscription vs 3-Year Wallet
+            HStack(spacing: 6) {
+                ForEach([("subscription", JeffL10n.t("Subscription", fa: "اشتراک")), ("payg", JeffL10n.t("3-Year Wallet", fa: "کیف پول ۳ ساله"))], id: \.0) { mode, label in
+                    let active = s.billingMode == mode
+                    Button {
+                        if !active && !switchingMode {
+                            Task {
+                                switchingMode = true
+                                let r = await auth.setBillingMode(mode)
+                                switchingMode = false
+                                if case .failure(let e) = r { actionError = JeffL10n.localizeError(e.message) }
+                            }
+                        }
+                    } label: {
+                        Text(label)
+                            .font(.caption.weight(.semibold))
+                            .frame(maxWidth: .infinity)
+                            .padding(.vertical, 7)
+                            .background(active ? Color.primary : Color.secondary.opacity(0.12), in: RoundedRectangle(cornerRadius: 9))
+                            .foregroundStyle(active ? Color(UIColor.systemBackground) : Color.primary)
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+
+            subMeterRow(
+                JeffL10n.t("\(s.primaryHours)h window", fa: "پنجره \(s.primaryHours) ساعته"),
+                pct: s.primaryUsedPct,
+                detail: s.primaryResetInFa.isEmpty ? "" : "\(JeffL10n.t("Resets:", fa: "بازنشانی:")) \(localizeSubPhrase(s.primaryResetInFa))\(s.primaryResetHHMM.isEmpty ? "" : " (\(s.primaryResetHHMM))")"
+            )
+            subMeterRow(
+                JeffL10n.t("Weekly window", fa: "پنجره هفتگی"),
+                pct: s.weeklyUsedPct,
+                detail: s.weeklyResetInFa.isEmpty ? "" : "\(JeffL10n.t("Resets:", fa: "بازنشانی:")) \(localizeSubPhrase(s.weeklyResetInFa))"
+            )
+            subMeterRow(
+                JeffL10n.t("Images & edits", fa: "تصویر و ویرایش"),
+                pct: s.imageUsedPct,
+                detail: "\(s.imageStatus == "available" ? JeffL10n.t("Available", fa: "در دسترس") : JeffL10n.t("Limited", fa: "محدود موقت")) · \(localizeSubPhrase(s.imageAccessLabel))"
+            )
+            subMeterRow(
+                JeffL10n.t("Video", fa: "ویدیو"),
+                pct: s.videoAllowed ? s.videoUsedPct : 100.0,
+                detail: s.videoAllowed ? (s.videoStatus == "available" ? JeffL10n.t("Available", fa: "در دسترس") : JeffL10n.t("Limited", fa: "محدود موقت")) : JeffL10n.t("Not included", fa: "غیرفعال")
+            )
+        }
+        .padding(14)
+        .background(Color(UIColor.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 14))
+    }
+
+    private func subMeterRow(_ title: String, pct: Double, detail: String) -> some View {
+        let clamped = min(100.0, max(0.0, pct))
+        let tint: Color = clamped >= 95 ? .red : (clamped >= 75 ? .orange : .cyan)
+        return VStack(alignment: .leading, spacing: 4) {
+            HStack {
+                Text(title).font(.caption.weight(.medium)).foregroundStyle(.secondary)
+                Spacer()
+                Text("\(Int(clamped.rounded()))%").font(.caption.monospacedDigit().bold())
+            }
+            ProgressView(value: clamped, total: 100.0).tint(tint)
+            if !detail.isEmpty {
+                Text(detail).font(.caption2).foregroundStyle(.secondary)
             }
         }
     }
@@ -986,6 +1239,11 @@ struct JeffChargeAccountView: View {
                         HStack {
                             Text(inv.orderId)
                                 .font(.caption.monospaced().bold())
+                            Text(inv.orderId.uppercased().hasPrefix("JSUB-") ? JeffL10n.t("Plan", fa: "اشتراک") : JeffL10n.t("Wallet", fa: "کیف پول"))
+                                .font(.caption2.weight(.semibold))
+                                .padding(.horizontal, 6).padding(.vertical, 2)
+                                .background(Color.blue.opacity(0.14), in: Capsule())
+                                .foregroundStyle(.blue)
                             Spacer()
                             Text(isFa && !inv.statusLabel.isEmpty ? inv.statusLabel : inv.status.capitalized)
                                 .font(.caption2.bold())
@@ -1049,6 +1307,30 @@ struct JeffChargeAccountView: View {
             Text(value)
                 .font(highlight ? .subheadline.bold() : .caption.weight(.semibold))
                 .foregroundStyle(highlight ? .blue : .primary)
+        }
+    }
+
+    private func loadPlansCatalog() async {
+        plansLoading = true
+        plansError = nil
+        let res = await auth.fetchPlansCatalog(lang: apiLang)
+        plansLoading = false
+        switch res {
+        case .success(let list): plansCatalog = list
+        case .failure(let err): plansError = JeffL10n.localizeError(err.message)
+        }
+    }
+
+    private func launchSubscription(planKey: String) async {
+        actionError = nil
+        payingTag = "sub:\(planKey)"
+        let res = await auth.createSubscriptionOrder(planKey: planKey)
+        payingTag = nil
+        switch res {
+        case .success(let order):
+            await MainActor.run { UIApplication.shared.open(order.paymentUrl) }
+        case .failure(let err):
+            actionError = JeffL10n.localizeError(err.message)
         }
     }
 

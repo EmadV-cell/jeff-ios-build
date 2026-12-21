@@ -7641,6 +7641,8 @@ fun ChatScreen(
                         // RECOVERABLE states, explained inside the panel with a
                         // link to the relevant settings rather than by silently
                         // removing the control.
+                        ir.jefflab.app.jeff.JeffModeTogglePill()
+                        Spacer(modifier = Modifier.width(6.dp))
                         if (ir.jefflab.app.speech.SpeechRecognitionManager.hasMicrophoneHardware) {
                             MicButton(
                                 isRecording = !ir.jefflab.app.ui.chat.voice.VoiceModePrefs.isVoiceActive &&

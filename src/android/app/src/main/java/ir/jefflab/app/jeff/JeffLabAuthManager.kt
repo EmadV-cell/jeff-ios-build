@@ -83,6 +83,7 @@ data class JeffAuthState(
     val banReason: String? = null,
     val user: JeffUserInfo? = null,
     val wallet: JeffWalletInfo? = null,
+    val subscription: JeffActiveSubscription? = null,
     val models: List<JeffRemoteModel> = emptyList(),
     val lastSyncedAt: Long = 0L,
     val lastError: String? = null,
@@ -412,7 +413,6 @@ object JeffLabAuthManager {
     suspend fun syncAndProvision(
         context: Context,
         providerRepository: ProviderRepository?,
-        silent: Boolean = false,
     ): Boolean = withContext(Dispatchers.IO) {
         if (providerRepository != null) lastProviderRepository = providerRepository
         init(context)
@@ -429,16 +429,14 @@ object JeffLabAuthManager {
             return@withContext false
         }
 
-        if (!silent) {
-            _state.value = _state.value.copy(
-                initialized = true,
-                hasSavedSession = true,
-                loading = true,
-                lastError = null,
-                startupErrorType = JeffNetworkErrorType.NONE,
-                startupErrorMessage = null,
-            )
-        }
+        _state.value = _state.value.copy(
+            initialized = true,
+            hasSavedSession = true,
+            loading = true,
+            lastError = null,
+            startupErrorType = JeffNetworkErrorType.NONE,
+            startupErrorMessage = null,
+        )
         try {
             val req = Request.Builder()
                 .url("$JEFF_SITE_ORIGIN/api/v1/jeffgram/bootstrap")
@@ -483,34 +481,30 @@ object JeffLabAuthManager {
                     return@withContext false
                 }
                 if (!resp.isSuccessful || bodyStr.isBlank()) {
-                    if (!silent) {
-                        val detail = runCatching { JSONObject(bodyStr).optString("detail", "") }.getOrNull()
-                        val (errType, errMsg) = classifyHttpStatus(resp.code, detail)
-                        _state.value = _state.value.copy(
-                            initialized = true,
-                            hasSavedSession = true,
-                            loading = false,
-                            lastError = errMsg,
-                            startupErrorType = errType,
-                            startupErrorMessage = errMsg,
-                        )
-                    }
+                    val detail = runCatching { JSONObject(bodyStr).optString("detail", "") }.getOrNull()
+                    val (errType, errMsg) = classifyHttpStatus(resp.code, detail)
+                    _state.value = _state.value.copy(
+                        initialized = true,
+                        hasSavedSession = true,
+                        loading = false,
+                        lastError = errMsg,
+                        startupErrorType = errType,
+                        startupErrorMessage = errMsg,
+                    )
                     return@withContext false
                 }
                 return@withContext applyBootstrapJson(context, JSONObject(bodyStr), providerRepository)
             }
         } catch (e: Throwable) {
-            if (!silent) {
-                val (errType, errMsg) = classifyThrowable(e)
-                _state.value = _state.value.copy(
-                    initialized = true,
-                    hasSavedSession = true,
-                    loading = false,
-                    lastError = errMsg,
-                    startupErrorType = errType,
-                    startupErrorMessage = errMsg,
-                )
-            }
+            val (errType, errMsg) = classifyThrowable(e)
+            _state.value = _state.value.copy(
+                initialized = true,
+                hasSavedSession = true,
+                loading = false,
+                lastError = errMsg,
+                startupErrorType = errType,
+                startupErrorMessage = errMsg,
+            )
             return@withContext false
         }
     }
@@ -564,6 +558,7 @@ object JeffLabAuthManager {
 
         val user = parseUser(userObj)
         val wallet = data.optJSONObject("wallet")?.let(::parseWallet)
+        val subscription = data.optJSONObject("subscription")?.let(::parseSubscription)
         val bootstrapModels = parseBootstrapModels(data.optJSONArray("available_models"))
         val liveGatewayModels = if (apiKey.isNotBlank()) fetchLiveGatewayModels(apiBaseUrl, apiKey) else emptyList()
         val mergedModels = mergeModels(bootstrapModels, liveGatewayModels)
@@ -584,6 +579,7 @@ object JeffLabAuthManager {
             banReason = null,
             user = user,
             wallet = wallet,
+            subscription = subscription,
             models = mergedModels,
             lastSyncedAt = System.currentTimeMillis(),
             lastError = null,
@@ -688,6 +684,14 @@ object JeffLabAuthManager {
                 maxOutputTokens = g.maxOutputTokens ?: prev.maxOutputTokens,
             )
         }
+        if (byId.isEmpty()) {
+            return listOf(
+                JeffRemoteModel("jeff-4.0-lite", "Jeff 4.0 Lite", contextLength = 1_048_576, maxOutputTokens = 128_000),
+                JeffRemoteModel("jeff-4.0-thund", "Jeff 4.0 Thund", contextLength = 1_048_576, maxOutputTokens = 128_000),
+                JeffRemoteModel("jeff-4.0-max", "Jeff 4.0 Max", contextLength = 1_048_576, maxOutputTokens = 128_000),
+                JeffRemoteModel("jeff-4.0-ultra", "Jeff 4.0 Ultra", contextLength = 1_048_576, maxOutputTokens = 128_000),
+            )
+        }
         return byId.values.toList()
     }
 
@@ -752,8 +756,8 @@ object JeffLabAuthManager {
             .filter { it.providerInstanceId == JEFF_PROVIDER_ID && !it.isHidden }
             .map { "${it.providerInstanceId}/${it.baseModel.id}" }
 
-        val existingGroup = cfg.modelGroups.firstOrNull { it.id == JEFF_DEFAULT_GROUP_ID }
         if (jeffEntryIds.isNotEmpty()) {
+            val existingGroup = cfg.modelGroups.firstOrNull { it.id == JEFF_DEFAULT_GROUP_ID }
             if (existingGroup == null) {
                 providerRepository.addGroup(
                     ModelGroup(
@@ -771,13 +775,6 @@ object JeffLabAuthManager {
                 )
             }
             providerRepository.defaultPrimaryGroupId = JEFF_DEFAULT_GROUP_ID
-        } else if (existingGroup != null) {
-            providerRepository.updateGroup(
-                existingGroup.copy(
-                    name = "Jeff",
-                    memberEntryIds = mutableListOf(),
-                ),
-            )
         }
     }
 
@@ -925,23 +922,6 @@ object JeffLabAuthManager {
                 for (i in 0 until plansArr.length()) {
                     val p = plansArr.optJSONObject(i) ?: continue
                     val est = p.optJSONObject("estimates") ?: JSONObject()
-                    val dynEstArr = est.optJSONArray("models")
-                    val dynEstList = mutableListOf<JeffPlanModelEstimate>()
-                    if (dynEstArr != null) {
-                        for (j in 0 until dynEstArr.length()) {
-                            val mo = dynEstArr.optJSONObject(j) ?: continue
-                            val mk = mo.optString("model_key", "").trim()
-                            if (mk.isBlank()) continue
-                            dynEstList.add(
-                                JeffPlanModelEstimate(
-                                    modelKey = mk,
-                                    displayName = mo.optString("display_name", mk).ifBlank { mk },
-                                    estimatedCount = mo.optInt("estimated_count", 0),
-                                    shortUnit = mo.optString("short_unit", ""),
-                                ),
-                            )
-                        }
-                    }
                     plans.add(
                         JeffPricingPlan(
                             planKey = p.optString("plan_key", ""),
@@ -955,7 +935,6 @@ object JeffLabAuthManager {
                             clearMessages = est.optInt("clear_messages", 0),
                             deepTasks = est.optInt("deep_tasks", 0),
                             maxAnalyses = est.optInt("max_analyses", 0),
-                            modelEstimates = dynEstList,
                         ),
                     )
                 }
@@ -1324,6 +1303,206 @@ object JeffLabAuthManager {
         }
     }
 
+
+    private fun parseSubscription(obj: JSONObject?): JeffActiveSubscription? {
+        if (obj == null || !obj.optBoolean("enrolled", false)) return null
+        val pw = obj.optJSONObject("primary_window") ?: JSONObject()
+        val ww = obj.optJSONObject("weekly_window") ?: JSONObject()
+        val mw = obj.optJSONObject("monthly_window") ?: JSONObject()
+        val im = obj.optJSONObject("images") ?: JSONObject()
+        val vd = obj.optJSONObject("videos") ?: JSONObject()
+        val pArr = obj.optJSONArray("allowed_packs")
+        val packs = buildList {
+            if (pArr != null) for (i in 0 until pArr.length()) add(pArr.optString(i))
+        }
+        return JeffActiveSubscription(
+            enrolled = true,
+            planKey = obj.optString("plan_key", "free"),
+            titleFa = obj.optString("title_fa", ""),
+            titleEn = obj.optString("title_en", ""),
+            isFree = obj.optBoolean("is_free", false),
+            state = obj.optString("state", "normal").lowercase(),
+            billingMode = obj.optString("billing_mode", "subscription").lowercase(),
+            expiresAtJalali = obj.optString("expires_at_jalali", ""),
+            allowedPacks = packs,
+            primaryHours = pw.optInt("hours", 5),
+            primaryUsedPct = pw.optDouble("used_pct", 0.0),
+            primaryResetInFa = pw.optString("reset_in_fa", ""),
+            primaryResetHHMM = pw.optString("reset_hhmm", ""),
+            weeklyUsedPct = ww.optDouble("used_pct", 0.0),
+            weeklyResetInFa = ww.optString("reset_in_fa", ""),
+            monthlyUsedPct = mw.optDouble("used_pct", 0.0),
+            imageUsedPct = im.optDouble("used_pct", 0.0),
+            imageStatus = im.optString("status", "available").lowercase(),
+            imageAccessLabel = im.optString("access_label", ""),
+            videoAllowed = vd.optBoolean("allowed", false),
+            videoUsedPct = vd.optDouble("used_pct", 0.0),
+            videoStatus = vd.optString("status", "unavailable").lowercase(),
+            videoAccessLabel = vd.optString("access_label", ""),
+        )
+    }
+
+    suspend fun fetchPlansCatalog(
+        context: Context,
+        lang: String = "en",
+    ): Result<List<JeffSubPlan>> = withContext(Dispatchers.IO) {
+        try {
+            val normLang = if (lang.lowercase().startsWith("fa")) "fa" else "en"
+            val rb = Request.Builder()
+                .url("$JEFF_SITE_ORIGIN/api/v1/plans/catalog?lang=$normLang&_t=${System.currentTimeMillis()}")
+                .header("Accept", "application/json")
+                .header("Cache-Control", "no-store")
+                .get()
+            val token = getSessionToken(context)
+            if (token.isNotBlank()) rb.header("Authorization", "Bearer $token")
+            http.newCall(rb.build()).execute().use { resp ->
+                val raw = resp.body?.string().orEmpty()
+                val obj = runCatching { JSONObject(raw) }.getOrNull() ?: JSONObject()
+                if (!resp.isSuccessful || !obj.optBoolean("ok", false)) {
+                    return@withContext Result.failure(IllegalStateException(obj.optString("detail", "Unable to load plans.")))
+                }
+                obj.optJSONObject("current_subscription")?.let { curObj ->
+                    parseSubscription(curObj)?.let { s ->
+                        _state.value = _state.value.copy(subscription = s)
+                    }
+                }
+                val arr = obj.optJSONArray("plans") ?: JSONArray()
+                val out = mutableListOf<JeffSubPlan>()
+                for (i in 0 until arr.length()) {
+                    val p = arr.optJSONObject(i) ?: continue
+                    val pArr = p.optJSONArray("allowed_packs")
+                    val packs = buildList { if (pArr != null) for (j in 0 until pArr.length()) add(pArr.optString(j)) }
+                    val fArr = p.optJSONArray("features_fa")
+                    val feats = buildList { if (fArr != null) for (j in 0 until fArr.length()) add(fArr.optString(j)) }
+                    out.add(
+                        JeffSubPlan(
+                            planKey = p.optString("plan_key", ""),
+                            titleFa = p.optString("title_fa", ""),
+                            titleEn = p.optString("title_en", ""),
+                            subtitleFa = p.optString("subtitle_fa", ""),
+                            isPopular = p.optBoolean("is_popular", false),
+                            isFreePlan = p.optBoolean("is_free_plan", false),
+                            isCurrent = p.optBoolean("is_current", false),
+                            priceToman = p.optLong("price_toman", 0L),
+                            upgradeDiscountToman = p.optLong("upgrade_discount_toman", 0L),
+                            subtotalToman = p.optLong("subtotal_toman", 0L),
+                            windowHours = p.optInt("window_hours", 5),
+                            allowedPacks = packs,
+                            allowVideo = p.optBoolean("allow_video", false),
+                            allowPdfInput = p.optBoolean("allow_pdf_input", false),
+                            allowAudioVideoInput = p.optBoolean("allow_audio_video_input", false),
+                            quotaTierLabel = p.optString("quota_tier_label", ""),
+                            imageAccess = p.optString("image_access", ""),
+                            videoAccess = p.optString("video_access", ""),
+                            speedLabel = p.optString("speed_label", ""),
+                            priorityLabel = p.optString("priority_label", ""),
+                            featuresFa = feats,
+                        ),
+                    )
+                }
+                Result.success(out)
+            }
+        } catch (e: Throwable) {
+            Result.failure(IllegalStateException(classifyThrowable(e).second))
+        }
+    }
+
+    suspend fun fetchSubscriptionStatus(context: Context): Result<JeffActiveSubscription?> = withContext(Dispatchers.IO) {
+        val token = getSessionToken(context)
+        if (token.isBlank()) return@withContext Result.success(null)
+        try {
+            val req = Request.Builder()
+                .url("$JEFF_SITE_ORIGIN/api/v1/subscription/status")
+                .header("Authorization", "Bearer $token")
+                .header("Accept", "application/json")
+                .header("Cache-Control", "no-store")
+                .get()
+                .build()
+            http.newCall(req).execute().use { resp ->
+                val raw = resp.body?.string().orEmpty()
+                val obj = runCatching { JSONObject(raw) }.getOrNull() ?: JSONObject()
+                if (!resp.isSuccessful || !obj.optBoolean("ok", false)) {
+                    return@withContext Result.failure(IllegalStateException(obj.optString("detail", "Unable to load subscription.")))
+                }
+                val sub = parseSubscription(obj.optJSONObject("subscription"))
+                _state.value = _state.value.copy(subscription = sub)
+                Result.success(sub)
+            }
+        } catch (e: Throwable) {
+            Result.failure(IllegalStateException(classifyThrowable(e).second))
+        }
+    }
+
+    suspend fun createSubscriptionOrder(
+        context: Context,
+        planKey: String,
+    ): Result<JeffPaymentOrderResult> = withContext(Dispatchers.IO) {
+        val token = getSessionToken(context)
+        if (token.isBlank()) return@withContext Result.failure(IllegalStateException("ابتدا وارد حساب کاربری شوید."))
+        try {
+            val payload = JSONObject()
+                .put("plan_key", planKey.trim().lowercase())
+                .put("source", "app")
+                .put("return_origin", "ir.jefflab.app://payment/callback")
+            val req = Request.Builder()
+                .url("$JEFF_SITE_ORIGIN/api/v1/subscription/create")
+                .header("Authorization", "Bearer $token")
+                .header("Accept", "application/json")
+                .post(payload.toString().toRequestBody(JSON_MEDIA))
+                .build()
+            http.newCall(req).execute().use { resp ->
+                val raw = resp.body?.string().orEmpty()
+                val obj = runCatching { JSONObject(raw) }.getOrNull() ?: JSONObject()
+                val payUrl = obj.optString("payment_url", "").trim()
+                val orderId = obj.optString("order_id", "").trim()
+                if (!resp.isSuccessful || !obj.optBoolean("ok", false) || orderId.isBlank() || !isSafeJeffPaymentUrl(payUrl)) {
+                    return@withContext Result.failure(IllegalStateException(obj.optString("detail", "خطا در ایجاد سفارش اشتراک.")))
+                }
+                setPendingPaymentOrderId(context, orderId)
+                Result.success(
+                    JeffPaymentOrderResult(
+                        orderId = orderId,
+                        paymentUrl = payUrl,
+                        subtotalToman = obj.optLong("subtotal_toman", 0L),
+                        taxToman = obj.optLong("tax_toman", 0L),
+                        amountToman = obj.optLong("amount_toman", 0L),
+                        expiresAt = obj.optLong("expires_at", 0L),
+                    ),
+                )
+            }
+        } catch (e: Throwable) {
+            Result.failure(IllegalStateException(classifyThrowable(e).second))
+        }
+    }
+
+    suspend fun setBillingMode(context: Context, mode: String): Result<String> = withContext(Dispatchers.IO) {
+        val token = getSessionToken(context)
+        if (token.isBlank()) return@withContext Result.failure(IllegalStateException("ابتدا وارد حساب کاربری شوید."))
+        val target = if (mode.lowercase() == "payg") "payg" else "subscription"
+        try {
+            val payload = JSONObject().put("billing_mode", target).toString()
+            val req = Request.Builder()
+                .url("$JEFF_SITE_ORIGIN/api/v1/subscription/billing-mode")
+                .header("Authorization", "Bearer $token")
+                .header("Accept", "application/json")
+                .post(payload.toRequestBody(JSON_MEDIA))
+                .build()
+            http.newCall(req).execute().use { resp ->
+                val raw = resp.body?.string().orEmpty()
+                val obj = runCatching { JSONObject(raw) }.getOrNull() ?: JSONObject()
+                if (!resp.isSuccessful || !obj.optBoolean("ok", false)) {
+                    return@withContext Result.failure(IllegalStateException(obj.optString("detail", "Unable to switch billing mode.")))
+                }
+                _state.value.subscription?.let { cur ->
+                    _state.value = _state.value.copy(subscription = cur.copy(billingMode = target))
+                }
+                Result.success(target)
+            }
+        } catch (e: Throwable) {
+            Result.failure(IllegalStateException(classifyThrowable(e).second))
+        }
+    }
+
     suspend fun logout(context: Context, providerRepository: ProviderRepository?) = withContext(Dispatchers.IO) {
         val token = getSessionToken(context)
         if (token.isNotBlank()) {
@@ -1350,13 +1529,6 @@ object JeffLabAuthManager {
     }
 }
 
-data class JeffPlanModelEstimate(
-    val modelKey: String,
-    val displayName: String,
-    val estimatedCount: Int,
-    val shortUnit: String = "",
-)
-
 data class JeffPricingPlan(
     val planKey: String,
     val usd: Int,
@@ -1369,7 +1541,6 @@ data class JeffPricingPlan(
     val clearMessages: Int,
     val deepTasks: Int,
     val maxAnalyses: Int,
-    val modelEstimates: List<JeffPlanModelEstimate> = emptyList(),
 )
 
 data class JeffModelCapacity(
@@ -1468,4 +1639,54 @@ data class JeffUsageChartData(
     val devToman: Long,
     val devRequests: Int,
     val activeDevKeys: Int,
+)
+
+data class JeffSubPlan(
+    val planKey: String,
+    val titleFa: String,
+    val titleEn: String,
+    val subtitleFa: String,
+    val isPopular: Boolean,
+    val isFreePlan: Boolean,
+    val isCurrent: Boolean,
+    val priceToman: Long,
+    val upgradeDiscountToman: Long,
+    val subtotalToman: Long,
+    val windowHours: Int,
+    val allowedPacks: List<String>,
+    val allowVideo: Boolean,
+    val allowPdfInput: Boolean,
+    val allowAudioVideoInput: Boolean,
+    val quotaTierLabel: String,
+    val imageAccess: String,
+    val videoAccess: String,
+    val speedLabel: String,
+    val priorityLabel: String,
+    val featuresFa: List<String>,
+)
+
+data class JeffActiveSubscription(
+    val enrolled: Boolean,
+    val planKey: String,
+    val titleFa: String,
+    val titleEn: String,
+    val isFree: Boolean,
+    val state: String,
+    val billingMode: String,
+    val expiresAtJalali: String,
+    val allowedPacks: List<String>,
+    val primaryHours: Int,
+    val primaryUsedPct: Double,
+    val primaryResetInFa: String,
+    val primaryResetHHMM: String,
+    val weeklyUsedPct: Double,
+    val weeklyResetInFa: String,
+    val monthlyUsedPct: Double,
+    val imageUsedPct: Double,
+    val imageStatus: String,
+    val imageAccessLabel: String,
+    val videoAllowed: Boolean,
+    val videoUsedPct: Double,
+    val videoStatus: String,
+    val videoAccessLabel: String,
 )
