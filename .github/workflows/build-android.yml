@@ -30,13 +30,16 @@ jobs:
           distribution: temurin
           java-version: '17'
 
-      - name: Setup Android SDK & NDK
-        uses: android-actions/setup-android@v3
-
-      - name: Install SDK 36, Build-Tools & CMake
+      - name: Setup Android SDK 36, Build-Tools, NDK & CMake
         run: |
-          yes | sdkmanager --licenses >/dev/null || true
-          sdkmanager "platforms;android-36" "platforms;android-35" "build-tools;35.0.0" "cmake;3.22.1" "ndk;27.0.12077973"
+          set -euo pipefail
+          SDK_ROOT="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
+          echo "ANDROID_HOME=$SDK_ROOT" >> "$GITHUB_ENV"
+          echo "ANDROID_SDK_ROOT=$SDK_ROOT" >> "$GITHUB_ENV"
+          SDKMGR="$(find "$SDK_ROOT/cmdline-tools" -name sdkmanager -type f | sort -V | tail -n 1)"
+          echo "Using sdkmanager: $SDKMGR"
+          yes | "$SDKMGR" --sdk_root="$SDK_ROOT" --licenses >/dev/null || true
+          "$SDKMGR" --sdk_root="$SDK_ROOT" "platforms;android-36" "platforms;android-35" "build-tools;35.0.0" "cmake;3.22.1" "ndk;27.0.12077973"
 
       - name: Setup Gradle cache
         uses: gradle/actions/setup-gradle@v4
@@ -78,10 +81,16 @@ jobs:
           mkdir -p build_out
           OUT_APK="build_out/JeffLab-Android-Release.apk"
           if [ "${{ steps.keystore.outputs.enabled }}" = "true" ]; then
-            ZIPALIGN="$(find "$ANDROID_SDK_ROOT/build-tools" -name zipalign | sort -V | tail -n 1)"
-            APKSIGNER="$(find "$ANDROID_SDK_ROOT/build-tools" -name apksigner | sort -V | tail -n 1)"
+            ZIPALIGN="$(find "$ANDROID_HOME/build-tools" -name zipalign | sort -V | tail -n 1)"
+            APKSIGNER="$(find "$ANDROID_HOME/build-tools" -name apksigner | sort -V | tail -n 1)"
             "$ZIPALIGN" -f -p 4 "$RAW_APK" build_out/aligned.apk
-            "$APKSIGNER" sign               --ks "$RUNNER_TEMP/jeff-release.jks"               --ks-key-alias "${{ secrets.ANDROID_KEY_ALIAS }}"               --ks-pass "env:KS_PASS"               --key-pass "env:KEY_PASS"               --out "$OUT_APK"               build_out/aligned.apk
+            "$APKSIGNER" sign \
+              --ks "$RUNNER_TEMP/jeff-release.jks" \
+              --ks-key-alias "${{ secrets.ANDROID_KEY_ALIAS }}" \
+              --ks-pass "env:KS_PASS" \
+              --key-pass "env:KEY_PASS" \
+              --out "$OUT_APK" \
+              build_out/aligned.apk
             rm -f build_out/aligned.apk "$RUNNER_TEMP/jeff-release.jks"
             "$APKSIGNER" verify --print-certs "$OUT_APK"
           else
