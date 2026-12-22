@@ -3066,9 +3066,7 @@ fun ChatScreen(
                             )
                             val thinkingLevelBadgeState by viewModel.thinkingLevel.collectAsState()
                             val navSpeedTier by viewModel.displayedSpeedTier.collectAsState()
-                            val activeModelLabel = modelName.ifEmpty {
-                                stringResource(R.string.model_picker_no_model_selected)
-                            }
+                            val activeModelLabel = ir.jefflab.app.ui.jeff.JeffModelMeta.navLabel(modelName)
                             Row(
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(4.dp),
@@ -5233,7 +5231,7 @@ fun ChatScreen(
                         contentAlignment = Alignment.Center,
                     ) {
                         ir.jefflab.app.jeff.JeffEmptyModelSuggestions(
-                            modelId = modelName.ifBlank { "jeff-4.0-lite" },
+                            modelId = ir.jefflab.app.ui.jeff.JeffModelMeta.canonicalId(modelName),
                             onPick = { picked -> viewModel.setInputText(picked) },
                         )
                     }
@@ -8150,7 +8148,7 @@ fun ChatScreen(
             config.modelEntries.firstOrNull { it.id == entryId }
 
         ir.jefflab.app.ui.jeff.JeffModelPopupDialog(
-            currentModelId = activeEntryId ?: modelName,
+            currentModelId = ir.jefflab.app.ui.jeff.JeffModelMeta.canonicalId(activeEntryId ?: modelName),
             entries = config.modelEntries.filter { !it.isHidden },
             onSelect = { entry ->
                 viewModel.selectEntry(entry.id)

@@ -50,3 +50,6 @@
     public static int d(...);
     public static int i(...);
 }
+
+# ACRA / ServiceLoader legacy package guard
+-dontwarn com.openminis.app.**

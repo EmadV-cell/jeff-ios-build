@@ -158,6 +158,22 @@ fun jeffModelRank(modelId: String): Int {
 }
 
 object JeffModelMeta {
+    fun canonicalId(raw: String): String {
+        val leaf = raw.substringAfterLast('/').trim().lowercase(Locale.ROOT)
+        return when {
+            "ultra" in leaf -> "jeff-4.0-ultra"
+            "max" in leaf -> "jeff-4.0-max"
+            "thund" in leaf -> "jeff-4.0-thund"
+            else -> "jeff-4.0-lite"
+        }
+    }
+
+    fun navLabel(raw: String): String = when (canonicalId(raw)) {
+        "jeff-4.0-ultra" -> "4.0 Ultra"
+        "jeff-4.0-max" -> "4.0 Max"
+        "jeff-4.0-thund" -> "4.0 Thund"
+        else -> "4.0 Lite"
+    }
     fun displayName(modelId: String, fallback: String = ""): String {
         val mk = modelId.lowercase(Locale.ROOT)
         return when {
@@ -452,26 +468,63 @@ internal fun localizeJeffSubPhrase(context: Context, raw: String?): String {
         when (ch) {
             in '۰'..'۹' -> ('0' + (ch - '۰'))
             in '٠'..'٩' -> ('0' + (ch - '٠'))
+            'ي' -> 'ی'
+            'ك' -> 'ک'
             else -> ch
         }
     }.joinToString("").replace("\u200C", " ")
     val map = listOf(
-        "محدودیت موقت" to "Temporarily limited", "محدود موقت" to "Temporarily limited",
-        "بسیار محدود" to "Very limited", "بسیار سریع" to "Very fast", "فوق سریع" to "Ultra-fast",
         "تولید و ویرایش پیشرفته" to "Advanced creation & editing",
         "تولید و ویرایش گسترده" to "Expanded creation & editing",
         "تولید و ویرایش کامل" to "Full creation & editing",
-        "تولید و ویرایش" to "Creation & editing", "ویرایش تصویر" to "Image editing",
-        "تولید سبک" to "Light generation", "تولید تصویر" to "Image creation", "تولید ویدیو" to "Video generation",
-        "در دسترس نیست" to "Not included", "در دسترس" to "Available", "غیرفعال" to "Not included",
-        "بالاترین اولویت" to "Highest priority", "اولویت ویژه" to "Priority", "اولویت بالا" to "High priority",
-        "اولویت عادی" to "Standard priority", "اولویت استاندارد" to "Standard priority",
-        "گسترده تر" to "Expanded", "گسترده" to "Expanded", "پیشرفته تر" to "Advanced", "پیشرفته" to "Advanced",
-        "حداکثری" to "Maximum", "حرفه ای" to "Pro", "استاندارد" to "Standard", "اقتصادی" to "Essential",
-        "محدود" to "Limited", "نامحدود" to "Unlimited", "سریع" to "Fast", "بالا" to "High", "فعال" to "Active",
-        "پایه" to "Basic", "هفتگی" to "weekly",
-        "ساعت" to "h", "دقیقه" to "m", "روز" to "d", " و " to " ",
+        "محدودیت موقت" to "Temporarily limited",
+        "تولید و ویرایش" to "Creation & editing",
+        "بالاترین اولویت" to "Highest priority",
+        "اولویت استاندارد" to "Standard priority",
+        "اولویت ویژه" to "Priority",
+        "اولویت بالا" to "High priority",
+        "اولویت عادی" to "Standard priority",
+        "در دسترس نیست" to "Not included",
+        "حداکثر سرعت" to "Maximum speed",
+        "حداکثر کیفیت" to "Maximum quality",
+        "بسیار محدود" to "Very limited",
+        "بسیار سریع" to "Very fast",
+        "محدود موقت" to "Temporarily limited",
+        "ویرایش تصویر" to "Image editing",
+        "تولید تصویر" to "Image creation",
+        "تولید ویدیو" to "Video generation",
+        "تولید سبک" to "Light generation",
+        "پیشرفته تر" to "Advanced",
+        "گسترده تر" to "Expanded",
+        "در دسترس" to "Available",
+        "فوق سریع" to "Ultra-fast",
+        "سریع تر" to "Faster",
+        "حداکثری" to "Maximum",
+        "استاندارد" to "Standard",
+        "اقتصادی" to "Essential",
+        "غیرفعال" to "Not included",
+        "پیشرفته" to "Advanced",
+        "حرفه ای" to "Pro",
+        "نامحدود" to "Unlimited",
+        "حداکثر" to "Maximum",
+        "گسترده" to "Expanded",
+        "بالاتر" to "Higher",
+        "دقیقه" to "m",
+        "محدود" to "Limited",
+        "هفتگی" to "weekly",
+        "ساعت" to "h",
+        "سریع" to "Fast",
+        "ویژه" to "Priority",
+        "عادی" to "Standard",
+        "فعال" to "Active",
+        "پایه" to "Basic",
+        "بالا" to "High",
+        "روز" to "d",
+        " و " to " ",
     )
     for ((k, v) in map) out = out.replace(k, v)
-    return if (out.any { it in '\u0600'..'\u06FF' }) "" else out
+    out = out.replace(Regex("\\s+"), " ").trim()
+    return if (out.any { it in '\u0600'..'\u06FF' }) {
+        out.replace(Regex("[\\u0600-\\u06FF]+"), "").replace(Regex("\\s+"), " ").trim()
+    } else out
 }
