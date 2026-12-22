@@ -442,7 +442,7 @@ struct JeffChargeAccountView: View {
                             _ = await auth.fetchSubscriptionStatus()
                             if usageData == nil { await loadUsage(usageRange) }
                         }
-                    } else if newTab == .plans && plansCatalog.isEmpty {
+                    } else if newTab == .plans, plansCatalog.isEmpty {
                         Task { await loadPlansCatalog() }
                     }
                 }

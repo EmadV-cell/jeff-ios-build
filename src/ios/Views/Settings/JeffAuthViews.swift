@@ -3,7 +3,6 @@ import UIKit
 import ImageIO
 import Combine
 
-
 // MARK: - Jeff 4.0 Multi-Language Engine (Auto System Locale + App Override)
 extension Notification.Name {
     static let jeffOpenSubscriptionSheet = Notification.Name("jeffOpenSubscriptionSheet")
@@ -17,7 +16,16 @@ enum JeffI18n {
         return code
     }
 
-    static var isPersian: Bool { JeffI18n.isPersian }
+    static var isPersian: Bool { langCode == "fa" }
+    static var isRTL: Bool { langCode == "fa" || langCode == "ar" }
+
+    static func t(_ key: String) -> String {
+        let c = langCode
+        if let dict = table[key] {
+            return dict[c] ?? dict["en"] ?? key
+        }
+        return key
+    }
 
     static func pick(en: String, fa: String, ar: String? = nil, tr: String? = nil, ru: String? = nil,
                      de: String? = nil, fr: String? = nil, es: String? = nil, zh: String? = nil,
@@ -548,13 +556,7 @@ struct JeffInlineErrorCard: View {
 }
 
 enum JeffL10n {
-    static var isPersian: Bool {
-        let appLang = UserDefaults.standard.string(forKey: "appLanguage") ?? ""
-        if !appLang.isEmpty {
-            return appLang.lowercased().hasPrefix("fa")
-        }
-        return Locale.preferredLanguages.first?.lowercased().hasPrefix("fa") == true
-    }
+    static var isPersian: Bool { JeffI18n.isPersian }
 
     static func t(_ en: String, fa: String) -> String { JeffI18n.pick(en: en, fa: fa) }
 

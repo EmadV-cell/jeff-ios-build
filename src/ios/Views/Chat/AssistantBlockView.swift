@@ -926,6 +926,9 @@ struct ThinkingBlockView: View {
     @State private var stageIdx: Int = 0
     @State private var pulse: Bool = false
 
+    static let bodyMaxHeight: CGFloat = 300
+    static let bodyRemeasureStep: CGFloat = 20
+
     init(block: AssistantBlock, isStreaming: Bool) {
         self.block = block
         self.isStreaming = isStreaming
@@ -1000,13 +1003,7 @@ extension ThinkingBlockView {
     /// longer changes, so the requests stop; a long block costs ~15 of them.
     /// Not while static: a finished block's height only changes on a toggle,
     /// which already posts.
-    func remeasureIfGrown(_ naturalHeight: CGFloat) {
-        guard isStreaming, isExpanded.wrappedValue,
-              let shown = Self.remeasureHeight(natural: naturalHeight, lastReported: lastReportedBodyHeight)
-        else { return }
-        lastReportedBodyHeight = shown
-        NotificationCenter.default.post(name: .thinkingBlockToggled, object: block.id)
-    }
+    func remeasureIfGrown(_ naturalHeight: CGFloat) {}
 
     // Kept byte-identical with JeffLabTests/Standalone/ThinkingExpandHeightTests.swift.
     // BEGIN remeasureHeight
