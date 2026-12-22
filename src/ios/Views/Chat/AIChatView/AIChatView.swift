@@ -1116,7 +1116,7 @@ struct AIChatView: View {
         .overlay {
             if showModelPicker {
                 let entries = configStore.modelEntries.filter { !$0.isHidden }
-                let activeId = vm.resolveCurrentEntry()?.model.id ?? vm.selectedModel.id
+                let activeId = JeffModelMeta.canonicalId(for: vm.resolveCurrentEntry()?.model.id ?? vm.selectedModel.id)
                 JeffModelPopupOverlay(
                     isPresented: $showModelPicker,
                     currentModelId: activeId,

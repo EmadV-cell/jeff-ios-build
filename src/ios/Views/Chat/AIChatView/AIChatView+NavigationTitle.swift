@@ -157,7 +157,7 @@ extension AIChatView {
             sessionTitle: sessionTitle,
             canEditTitle: titlePillSession != nil,
             soulName: soulName,
-            modelName: display.displayName(for: vm.sessionId),
+            modelName: JeffModelMeta.navLabel(for: resolved?.modelName ?? display.displayName(for: vm.sessionId)),
             isGroupBound: display.isGroupBound(for: vm.sessionId),
             speedBadge: displayedSpeedTier,
             resolvedText: resolved.map { "\($0.providerLabel) · \($0.modelName)" },
@@ -239,14 +239,7 @@ extension AIChatView {
         // total height — the thing the May-18/19/20 clip saga fought — is
         // unchanged and the top-clip fix does not regress.
         let rawModel = (resolved?.modelName ?? modelName).trimmingCharacters(in: .whitespacesAndNewlines)
-        let cleanModel: String = {
-            let lower = rawModel.lowercased()
-            if lower == "jeff" || lower == "jefflab" || rawModel.isEmpty { return "" }
-            if lower.hasPrefix("jeff ") {
-                return String(rawModel.dropFirst(5)).trimmingCharacters(in: .whitespacesAndNewlines)
-            }
-            return rawModel
-        }()
+        let cleanModel: String = JeffModelMeta.navLabel(for: rawModel)
         let showThinking = false
         _ = isGroupBound
         _ = quotaLow

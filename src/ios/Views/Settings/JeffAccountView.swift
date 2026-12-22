@@ -593,25 +593,70 @@ struct JeffChargeAccountView: View {
         if s.isEmpty || isFa { return s }
         let hasFa = s.range(of: "[\u{0600}-\u{06FF}]", options: .regularExpression) != nil
         if !hasFa { return s }
-        var out = JeffL10n.normalizeDigits(s).replacingOccurrences(of: "\u{200C}", with: " ")
+        var out = JeffL10n.normalizeDigits(s)
+            .replacingOccurrences(of: "\u{200C}", with: " ")
+            .replacingOccurrences(of: "ي", with: "ی")
+            .replacingOccurrences(of: "ك", with: "ک")
         let pairs: [(String, String)] = [
-            ("محدودیت موقت", "Temporarily limited"), ("محدود موقت", "Temporarily limited"),
-            ("بسیار محدود", "Very limited"), ("بسیار سریع", "Very fast"), ("فوق سریع", "Ultra-fast"),
             ("تولید و ویرایش پیشرفته", "Advanced creation & editing"),
             ("تولید و ویرایش گسترده", "Expanded creation & editing"),
             ("تولید و ویرایش کامل", "Full creation & editing"),
-            ("تولید و ویرایش", "Creation & editing"), ("ویرایش تصویر", "Image editing"),
-            ("تولید سبک", "Light generation"), ("تولید تصویر", "Image creation"), ("تولید ویدیو", "Video generation"),
-            ("در دسترس نیست", "Not included"), ("در دسترس", "Available"), ("غیرفعال", "Not included"),
-            ("بالاترین اولویت", "Highest priority"), ("اولویت ویژه", "Priority"), ("اولویت بالا", "High priority"),
-            ("اولویت عادی", "Standard priority"), ("اولویت استاندارد", "Standard priority"),
-            ("گسترده تر", "Expanded"), ("گسترده", "Expanded"), ("پیشرفته تر", "Advanced"), ("پیشرفته", "Advanced"),
-            ("حداکثری", "Maximum"), ("حرفه ای", "Pro"), ("استاندارد", "Standard"), ("اقتصادی", "Essential"),
-            ("محدود", "Limited"), ("نامحدود", "Unlimited"), ("سریع", "Fast"), ("بالا", "High"), ("فعال", "Active"),
-            ("ساعت", "h"), ("دقیقه", "m"), ("روز", "d"), (" و ", " "),
+            ("محدودیت موقت", "Temporarily limited"),
+            ("تولید و ویرایش", "Creation & editing"),
+            ("بالاترین اولویت", "Highest priority"),
+            ("اولویت استاندارد", "Standard priority"),
+            ("اولویت ویژه", "Priority"),
+            ("اولویت بالا", "High priority"),
+            ("اولویت عادی", "Standard priority"),
+            ("در دسترس نیست", "Not included"),
+            ("حداکثر سرعت", "Maximum speed"),
+            ("حداکثر کیفیت", "Maximum quality"),
+            ("بسیار محدود", "Very limited"),
+            ("بسیار سریع", "Very fast"),
+            ("محدود موقت", "Temporarily limited"),
+            ("ویرایش تصویر", "Image editing"),
+            ("تولید تصویر", "Image creation"),
+            ("تولید ویدیو", "Video generation"),
+            ("تولید سبک", "Light generation"),
+            ("پیشرفته تر", "Advanced"),
+            ("گسترده تر", "Expanded"),
+            ("در دسترس", "Available"),
+            ("فوق سریع", "Ultra-fast"),
+            ("سریع تر", "Faster"),
+            ("حداکثری", "Maximum"),
+            ("استاندارد", "Standard"),
+            ("اقتصادی", "Essential"),
+            ("غیرفعال", "Not included"),
+            ("پیشرفته", "Advanced"),
+            ("حرفه ای", "Pro"),
+            ("نامحدود", "Unlimited"),
+            ("حداکثر", "Maximum"),
+            ("گسترده", "Expanded"),
+            ("بالاتر", "Higher"),
+            ("دقیقه", "m"),
+            ("محدود", "Limited"),
+            ("هفتگی", "weekly"),
+            ("ساعت", "h"),
+            ("سریع", "Fast"),
+            ("ویژه", "Priority"),
+            ("عادی", "Standard"),
+            ("فعال", "Active"),
+            ("پایه", "Basic"),
+            ("بالا", "High"),
+            ("روز", "d"),
+            (" و ", " "),
         ]
-        for (k, v) in pairs { out = out.replacingOccurrences(of: k, with: v) }
-        return out.range(of: "[\u{0600}-\u{06FF}]", options: .regularExpression) != nil ? "" : out
+        for (k, v) in pairs {
+            out = out.replacingOccurrences(of: k, with: v)
+        }
+        out = out.replacingOccurrences(of: #"\s+"#, with: " ", options: .regularExpression).trimmingCharacters(in: .whitespacesAndNewlines)
+        if out.range(of: "[\u{0600}-\u{06FF}]", options: .regularExpression) != nil {
+            let cleaned = out.replacingOccurrences(of: #"[\u{0600}-\u{06FF}]+"#, with: "", options: .regularExpression)
+                .replacingOccurrences(of: #"\s+"#, with: " ", options: .regularExpression)
+                .trimmingCharacters(in: .whitespacesAndNewlines)
+            return cleaned
+        }
+        return out
     }
 
     private func planSymbolName(_ key: String) -> String {

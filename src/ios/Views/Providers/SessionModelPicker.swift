@@ -28,7 +28,7 @@ struct SessionModelPicker: View {
         if let sid = sessionId, let binding = store.binding(for: sid) {
             switch binding.primarySource {
             case .directEntry(let entryId, _):
-                if !entryId.isEmpty { return entryId }
+                if !entryId.isEmpty { return JeffModelMeta.displayName(for: entryId) }
             case .group(let groupId, let resolvedEntryId):
                 if !resolvedEntryId.isEmpty { return resolvedEntryId }
                 if let group = store.group(for: groupId),
@@ -227,7 +227,7 @@ struct SessionModelDisplay {
             if let entry = store.entry(for: entryId) {
                 return entry.model.displayName
             }
-            return entryId
+            return JeffModelMeta.displayName(for: entryId)
         case .group(let groupId, _):
             return store.group(for: groupId)?.name ?? "Group"
         }

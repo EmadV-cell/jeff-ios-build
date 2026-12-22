@@ -308,6 +308,24 @@ enum JeffI18n {
 }
 
 enum JeffModelMeta {
+    static func canonicalId(for raw: String) -> String {
+        let leaf = (raw.split(separator: "/").last.map(String.init) ?? raw)
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+            .lowercased()
+        if leaf.contains("ultra") { return "jeff-4.0-ultra" }
+        if leaf.contains("max") { return "jeff-4.0-max" }
+        if leaf.contains("thund") { return "jeff-4.0-thund" }
+        return "jeff-4.0-lite"
+    }
+
+    static func navLabel(for raw: String) -> String {
+        switch canonicalId(for: raw) {
+        case "jeff-4.0-ultra": return "4.0 Ultra"
+        case "jeff-4.0-max": return "4.0 Max"
+        case "jeff-4.0-thund": return "4.0 Thund"
+        default: return "4.0 Lite"
+        }
+    }
     static func rank(for modelId: String) -> Int {
         let mk = modelId.lowercased()
         if mk.contains("lite") { return 0 }
@@ -318,6 +336,7 @@ enum JeffModelMeta {
     }
 
     static func displayName(for modelId: String, fallback: String = "") -> String {
+        let _ = fallback
         let mk = modelId.lowercased()
         if mk.contains("lite") { return "Jeff 4.0 Lite" }
         if mk.contains("thund") { return "Jeff 4.0 Thund" }
