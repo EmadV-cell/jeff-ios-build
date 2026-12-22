@@ -47,6 +47,8 @@ import androidx.compose.ui.window.DialogProperties
 import ir.jefflab.app.R
 import ir.jefflab.app.data.model.ModelEntry
 import java.util.Locale
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.foundation.layout.height
 
 internal fun isPersianLocale(context: Context): Boolean = JeffI18n.isPersian(context)
 
@@ -621,5 +623,54 @@ object JeffMediaDiskCache {
             }
             null
         }
+}
+
+@Composable
+fun JeffRemoteImageShimmer(
+    modifier: Modifier = Modifier,
+) {
+    val context = LocalContext.current
+    val transition = androidx.compose.animation.core.rememberInfiniteTransition(label = "jeff_img_shimmer")
+    val shift = transition.animateFloat(
+        initialValue = -300f,
+        targetValue = 900f,
+        animationSpec = androidx.compose.animation.core.infiniteRepeatable(
+            animation = androidx.compose.animation.core.tween(
+                durationMillis = 1350,
+                easing = androidx.compose.animation.core.LinearEasing,
+            ),
+            repeatMode = androidx.compose.animation.core.RepeatMode.Restart,
+        ),
+        label = "jeff_img_shimmer_x",
+    ).value
+    val base = MaterialTheme.colorScheme.surfaceContainerHigh
+    val highlight = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f)
+    val brush = androidx.compose.ui.graphics.Brush.linearGradient(
+        colors = listOf(base, highlight, base),
+        start = androidx.compose.ui.geometry.Offset(shift, 0f),
+        end = androidx.compose.ui.geometry.Offset(shift + 320f, 180f),
+    )
+    Box(
+        modifier = modifier
+            .clip(RoundedCornerShape(14.dp))
+            .background(brush),
+        contentAlignment = Alignment.Center,
+    ) {
+        Column(
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            androidx.compose.material3.CircularProgressIndicator(
+                modifier = Modifier.size(20.dp),
+                strokeWidth = 2.dp,
+                color = Color(0xFF38BDF8),
+            )
+            Text(
+                text = JeffI18n.pick(context, "Loading media...", "در حال آماده‌سازی تصویر..."),
+                fontSize = 12.sp,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+    }
 }
 

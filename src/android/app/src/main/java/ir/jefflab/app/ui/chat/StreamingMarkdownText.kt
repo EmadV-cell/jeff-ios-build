@@ -119,6 +119,7 @@ import java.io.File
 import androidx.compose.material3.LocalTextStyle
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.style.LineHeightStyle
+import androidx.compose.material3.CircularProgressIndicator
 
 // ─── JeffLabTextKit hook ────────────────────────────────────────────────────────
 // Each markdown fragment renders inside a [MarkdownBlock] / [RenderBlock]
@@ -2884,15 +2885,9 @@ private fun RenderBlock(block: MdBlock) {
             ) {
                 when (painter.state) {
                     is AsyncImagePainter.State.Loading -> {
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(200.dp)
-                                .background(MaterialTheme.colorScheme.surfaceContainerHigh),
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            CircularProgressIndicator(modifier = Modifier.size(22.dp), strokeWidth = 2.dp)
-                        }
+                            ir.jefflab.app.ui.jeff.JeffRemoteImageShimmer(
+                                modifier = Modifier.fillMaxWidth().height(200.dp),
+                            )
                     }
                     is AsyncImagePainter.State.Error -> BrokenImagePlaceholder(alt = block.alt)
                     else -> SubcomposeAsyncImageContent()
