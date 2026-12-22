@@ -401,12 +401,12 @@ final class JeffLabAuthManager: ObservableObject {
 
     // ─── 6. Bootstrap Sync & Auto-Provisioning ────────────────────────────────
     @discardableResult
-    func syncAndProvision() async -> Bool {
+    func syncAndProvision(silent: Bool = false) async -> Bool {
         let savedToken = sessionToken
         if savedToken.isEmpty {
             initialized = true
             hasSavedSession = false
-            loading = false
+            if !silent { loading = false }
             authenticated = false
             startupErrorType = .none
             startupErrorMessage = nil
@@ -415,8 +415,8 @@ final class JeffLabAuthManager: ObservableObject {
 
         initialized = true
         hasSavedSession = true
-        loading = true
-        lastError = nil
+        if !silent { loading = true }
+        if !silent { lastError = nil }
         startupErrorType = .none
         startupErrorMessage = nil
 
@@ -445,7 +445,7 @@ final class JeffLabAuthManager: ObservableObject {
             guard (200...299).contains(code), let json = obj else {
                 let detail = obj?["detail"] as? String
                 let (errType, errMsg) = classifyHttpStatus(code, detail: detail)
-                loading = false
+                if !silent { loading = false }
                 lastError = errMsg
                 startupErrorType = errType
                 startupErrorMessage = errMsg
@@ -455,7 +455,7 @@ final class JeffLabAuthManager: ObservableObject {
             return await applyBootstrap(json)
         } catch {
             let (errType, errMsg) = classifyError(error)
-            loading = false
+            if !silent { loading = false }
             lastError = errMsg
             startupErrorType = errType
             startupErrorMessage = errMsg
