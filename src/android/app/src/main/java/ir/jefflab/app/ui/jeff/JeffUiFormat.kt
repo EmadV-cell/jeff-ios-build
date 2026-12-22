@@ -49,6 +49,19 @@ import ir.jefflab.app.data.model.ModelEntry
 import java.util.Locale
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.border
+import androidx.compose.material.icons.filled.ChevronRight
+import androidx.compose.material.icons.filled.PlayCircle
+import androidx.compose.material.icons.filled.Public
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.IconButton
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.viewinterop.AndroidView
 
 internal fun isPersianLocale(context: Context): Boolean = JeffI18n.isPersian(context)
 
@@ -251,7 +264,8 @@ object JeffErrorPresenter {
             "timeout" in lower || "timed out" in lower || "offline" in lower || "network" in lower ||
                 "ssl" in lower || "dns" in lower || "اینترنت" in msg || "شبکه" in msg || "اتصال" in msg ->
                 JeffErrorKind.NETWORK to JeffI18n.t(context, "err_network")
-            "500" in lower || "502" in lower || "503" in lower || "504" in lower ||
+            "ترافیک" in msg || "سقف" in msg || "محدود" in msg -> JeffErrorKind.RATE_LIMIT to JeffI18n.t(context, "err_rate")
+            "مدل الان در دسترس" in msg || "پاسخی از سمت سرور" in msg || "500" in lower || "502" in lower || "503" in lower || "504" in lower ||
                 "overloaded" in lower || "unavailable" in lower || "در دسترس نیست" in msg || "شلوغ" in msg ->
                 JeffErrorKind.SERVER to JeffI18n.t(context, "err_server")
             "missing required" in lower || "file_write requires" in lower ->
@@ -670,6 +684,182 @@ fun JeffRemoteImageShimmer(
                 fontSize = 12.sp,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
+        }
+    }
+}
+
+object JeffVideoLinkExtractor {
+    private val linkRegex = Regex("https?://[^\\s)\\]>\"']+", RegexOption.IGNORE_CASE)
+
+    fun extractVideoUrls(text: String): List<String> {
+        val out = LinkedHashSet<String>()
+        for (m in linkRegex.findAll(text)) {
+            val raw = m.value.trimEnd('.', ',', ';', ':', '!', '?')
+            val low = raw.lowercase(Locale.ROOT)
+            val cleanPath = low.substringBefore('?')
+            val isVid = "youtube.com/watch" in low || "youtu.be/" in low || "youtube.com/shorts/" in low ||
+                "vimeo.com/" in low || "aparat.com/v/" in low ||
+                cleanPath.endsWith(".mp4") || cleanPath.endsWith(".mov") ||
+                cleanPath.endsWith(".webm") || cleanPath.endsWith(".m4v")
+            if (isVid) out.add(raw)
+            if (out.size >= 3) break
+        }
+        return out.toList()
+    }
+
+    fun youtubeEmbedUrl(rawUrl: String): String? {
+        val low = rawUrl.lowercase(Locale.ROOT)
+        val vid = when {
+            "youtu.be/" in low -> rawUrl.substringAfter("youtu.be/").substringBefore('?').substringBefore('&').trim('/')
+            "youtube.com/shorts/" in low -> rawUrl.substringAfter("youtube.com/shorts/").substringBefore('?').substringBefore('/').trim('/')
+            "youtube.com/watch" in low -> android.net.Uri.parse(rawUrl).getQueryParameter("v")
+            else -> null
+        }?.trim()
+        return if (!vid.isNullOrBlank()) "https://www.youtube-nocookie.com/embed/$vid?playsinline=1&autoplay=1" else null
+    }
+}
+
+@Composable
+fun JeffDeepResearchHoverCard(modifier: Modifier = Modifier) {
+    val context = LocalContext.current
+    val steps = when (JeffI18n.langCode(context)) {
+        "fa" -> listOf("جستجوی منابع معتبر...", "بررسی و تطبیق داده‌ها...", "نگارش گزارش جامع...")
+        "ar" -> listOf("البحث في المصادر...", "تحليل البيانات...", "إعداد التقرير الشامل...")
+        else -> listOf("Searching sources...", "Cross-checking findings...", "Synthesizing full report...")
+    }
+    var idx by remember { mutableIntStateOf(0) }
+    LaunchedEffect(Unit) {
+        while (true) {
+            kotlinx.coroutines.delay(2600L)
+            idx = (idx + 1) % steps.size
+        }
+    }
+    val dir = if (JeffI18n.isRTL(context)) LayoutDirection.Rtl else LayoutDirection.Ltr
+    CompositionLocalProvider(LocalLayoutDirection provides dir) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            modifier = modifier
+                .fillMaxWidth()
+                .padding(top = 6.dp, bottom = 10.dp)
+                .clip(RoundedCornerShape(14.dp))
+                .background(MaterialTheme.colorScheme.surfaceContainerLow)
+                .border(1.dp, Color(0xFF38BDF8).copy(alpha = 0.35f), RoundedCornerShape(14.dp))
+                .padding(horizontal = 14.dp, vertical = 12.dp),
+        ) {
+            Box(
+                contentAlignment = Alignment.Center,
+                modifier = Modifier
+                    .size(34.dp)
+                    .background(Color(0xFF38BDF8).copy(alpha = 0.16f), CircleShape),
+            ) {
+                Icon(Icons.Default.Public, contentDescription = null, tint = Color(0xFF38BDF8), modifier = Modifier.size(18.dp))
+            }
+            Spacer(Modifier.width(12.dp))
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = JeffI18n.pick(context, "Deep Research in Progress", "تحقیق عمیق در حال انجام است"),
+                    fontSize = 12.5.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = MaterialTheme.colorScheme.onSurface,
+                )
+                Text(
+                    text = steps[idx % steps.size],
+                    fontSize = 11.5.sp,
+                    color = Color(0xFF38BDF8),
+                )
+            }
+            CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp, color = Color(0xFF38BDF8))
+        }
+    }
+}
+
+@Composable
+fun JeffInAppVideoDialog(url: String, onDismiss: () -> Unit) {
+    val context = LocalContext.current
+    val loadUrl = remember(url) { JeffVideoLinkExtractor.youtubeEmbedUrl(url) ?: url }
+    Dialog(
+        onDismissRequest = onDismiss,
+        properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false),
+    ) {
+        Surface(modifier = Modifier.fillMaxSize(), color = Color.Black) {
+            Column(modifier = Modifier.fillMaxSize()) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .background(Color(0xFF101318))
+                        .padding(horizontal = 12.dp, vertical = 10.dp),
+                ) {
+                    IconButton(onClick = onDismiss) {
+                        Icon(Icons.Default.Close, contentDescription = null, tint = Color.White)
+                    }
+                    Text(
+                        text = JeffI18n.pick(context, "Video Player", "پخش ویدیو"),
+                        color = Color.White,
+                        fontSize = 15.sp,
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                }
+                AndroidView(
+                    factory = { ctx ->
+                        android.webkit.WebView(ctx).apply {
+                            settings.javaScriptEnabled = true
+                            settings.domStorageEnabled = true
+                            settings.mediaPlaybackRequiresUserGesture = false
+                            setBackgroundColor(android.graphics.Color.BLACK)
+                            webChromeClient = android.webkit.WebChromeClient()
+                            webViewClient = android.webkit.WebViewClient()
+                            loadUrl(loadUrl)
+                        }
+                    },
+                    modifier = Modifier.weight(1f).fillMaxWidth(),
+                )
+            }
+        }
+    }
+}
+
+@Composable
+fun JeffVideoLinkCards(urls: List<String>, modifier: Modifier = Modifier) {
+    if (urls.isEmpty()) return
+    val context = LocalContext.current
+    var playingUrl by remember { mutableStateOf<String?>(null) }
+    playingUrl?.let { target ->
+        JeffInAppVideoDialog(url = target, onDismiss = { playingUrl = null })
+    }
+    Column(modifier = modifier.padding(vertical = 6.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        urls.forEach { u ->
+            val isYT = "youtu" in u.lowercase(Locale.ROOT)
+            val host = runCatching { android.net.Uri.parse(u).host }.getOrNull() ?: u
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(14.dp))
+                    .background(MaterialTheme.colorScheme.surfaceContainerLow)
+                    .border(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f), RoundedCornerShape(14.dp))
+                    .clickable { playingUrl = u }
+                    .padding(horizontal = 12.dp, vertical = 10.dp),
+            ) {
+                Icon(
+                    Icons.Default.PlayCircle,
+                    contentDescription = null,
+                    tint = if (isYT) Color(0xFFFF3B30) else Color(0xFF38BDF8),
+                    modifier = Modifier.size(26.dp),
+                )
+                Spacer(Modifier.width(10.dp))
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = if (isYT) JeffI18n.pick(context, "Watch Video in App", "پخش ویدیو در برنامه")
+                        else JeffI18n.pick(context, "Play Video", "پخش ویدیو"),
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = MaterialTheme.colorScheme.onSurface,
+                    )
+                    Text(text = host, fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
+                Icon(Icons.Default.ChevronRight, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(18.dp))
+            }
         }
     }
 }

@@ -4815,6 +4815,14 @@ fun ChatScreen(
                                             shardId = "text:${item.block.id}",
                                         ),
                                     )
+                                    val isResearchPending = item.isStreaming && (item.block.content.contains("تحقیق عمیق شما در پس‌زمینه") || item.block.content.lowercase().contains("deep research started")) && !item.block.content.contains("## ")
+                                    if (isResearchPending) {
+                                        ir.jefflab.app.ui.jeff.JeffDeepResearchHoverCard()
+                                    }
+                                    val videoUrls = ir.jefflab.app.ui.jeff.JeffVideoLinkExtractor.extractVideoUrls(item.block.content)
+                                    if (videoUrls.isNotEmpty()) {
+                                        ir.jefflab.app.ui.jeff.JeffVideoLinkCards(urls = videoUrls)
+                                    }
                                 }
                             }
                             is FlatChatItem.AssistantMarkdownBlock -> BoundsTrackedBlock(

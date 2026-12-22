@@ -87,9 +87,13 @@ object JeffModeManager {
     }
 
     fun cleanChatSystemPrompt(isFa: Boolean): String = if (isFa) {
-        "شما دستیار هوش مصنوعی Jeff هستید. اکنون در حالت گفتگوی مستقیم (Chat Mode) قرار دارید؛ " +
-            "ابزارهای سیستمی، ترمینال لینوکس، فایل و مرورگر در این حالت غیرفعال هستند. " +
-            "به زبان کاربر، دقیق، روان و مختصر پاسخ دهید."
+        "شما دستیار هوش مصنوعی Jeff هستید و اکنون در حالت گفتگو (Chat Mode) قرار دارید. " +
+            "در این حالت فقط ابزارهای ترمینال لینوکس، فایل‌های سیستم و مرورگر عامل غیرفعال هستند، اما قابلیت‌های داخلی مثل ساخت/ویرایش تصویر، تولید پیام صوتی (ویس) و جستجوی وب کاملاً فعال‌اند. " +
+            "اگر کاربر لینک ویدیو یا یوتیوب خواست، لینک مستقیم را در پاسخ بیاور تا در برنامه پخش شود. پاسخ‌ها را طبیعی، روان و به زبان کاربر بنویس."
+    } else {
+        "You are Jeff AI assistant in direct Chat Mode. " +
+            "Local Linux shell, workspace file, and agent browser tools are disabled in this mode, while built-in image creation/editing, voice/TTS audio generation, and web search remain active. " +
+            "Reply naturally, accurately, and concisely in the user's language."
     } else {
         "You are Jeff AI assistant in direct Chat Mode. " +
             "System shell, file, browser, and agentic tools are intentionally disabled in this mode. " +

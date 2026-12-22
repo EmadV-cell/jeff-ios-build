@@ -2404,6 +2404,24 @@ class OpenAIProvider private constructor(
         }
 
         // Tools
+        if (!ir.jefflab.app.jeff.JeffModeManager.isDoMode() && body.has("messages")) {
+            val msgsArr = body.optJSONArray("messages")
+            if (msgsArr != null) {
+                val cleaned = JSONArray()
+                for (i in 0 until msgsArr.length()) {
+                    val m = msgsArr.optJSONObject(i) ?: continue
+                    val role = m.optString("role")
+                    if (role == "tool") continue
+                    if (m.has("tool_calls")) {
+                        m.remove("tool_calls")
+                        val c = m.optString("content", "").trim()
+                        if (c.isEmpty()) continue
+                    }
+                    cleaned.put(m)
+                }
+                body.put("messages", cleaned)
+            }
+        }
         body.put("jeff_mode", ir.jefflab.app.jeff.JeffModeManager.wireValue)
         if (tools.isNotEmpty() && ir.jefflab.app.jeff.JeffModeManager.isDoMode()) {
             val toolsArray = JSONArray()

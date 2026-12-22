@@ -1237,10 +1237,6 @@ private fun JeffSubPlanCard(
                 if (imgLbl.isNotBlank() && (prevPlan == null || imgLbl != localizeJeffSubPhrase(context, prevPlan.imageAccess))) {
                     add(if (isFa) "تصویر و ویرایش: $imgLbl" else "Images: $imgLbl")
                 }
-                if (plan.allowVideo && (prevPlan == null || !prevPlan.allowVideo)) {
-                    val vLbl = localizeJeffSubPhrase(context, plan.videoAccess)
-                    add(if (isFa) "تولید ویدیو: $vLbl" else "Video generation: $vLbl")
-                }
                 if (plan.allowAudioVideoInput && (prevPlan == null || !prevPlan.allowAudioVideoInput)) {
                     add(if (isFa) "تحلیل فایل صوتی و ویدیویی" else "Audio & video file analysis")
                 }
@@ -1302,7 +1298,6 @@ private fun JeffSubscriptionUsageCard(
             meter(if (isFa) "پنجره ${sub.primaryHours} ساعته" else "${sub.primaryHours}h window", sub.primaryUsedPct, if (pRst.isNotBlank()) "${if (isFa) "بازنشانی:" else "Resets:"} $pRst${if (sub.primaryResetHHMM.isNotBlank()) " (${sub.primaryResetHHMM})" else ""}" else "")
             meter(if (isFa) "پنجره هفتگی" else "Weekly window", sub.weeklyUsedPct, if (wRst.isNotBlank()) "${if (isFa) "بازنشانی:" else "Resets:"} $wRst" else "")
             meter(if (isFa) "تصویر و ویرایش" else "Images & edits", sub.imageUsedPct, "${if (sub.imageStatus == "available") (if (isFa) "در دسترس" else "Available") else (if (isFa) "محدود موقت" else "Limited")} · ${localizeJeffSubPhrase(context, sub.imageAccessLabel)}")
-            meter(if (isFa) "ویدیو" else "Video", if (sub.videoAllowed) sub.videoUsedPct else 100.0, if (sub.videoAllowed) (if (sub.videoStatus == "available") (if (isFa) "در دسترس" else "Available") else (if (isFa) "محدود موقت" else "Limited")) else (if (isFa) "غیرفعال" else "Not included"))
         }
     }
 }
