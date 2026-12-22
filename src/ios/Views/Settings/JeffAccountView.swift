@@ -704,9 +704,6 @@ struct JeffChargeAccountView: View {
         if !img.isEmpty && img != localizeSubPhrase(prev?.imageAccess ?? "") {
             list.append(isFa ? "تصویر و ویرایش: \(img)" : "Images: \(img)")
         }
-        if p.allowVideo && !(prev?.allowVideo ?? false) {
-            list.append(isFa ? "تولید ویدیو: \(vid)" : "Video generation: \(vid)")
-        }
         if p.allowAudioVideoInput && !(prev?.allowAudioVideoInput ?? false) {
             list.append(isFa ? "تحلیل فایل صوتی و ویدیویی" : "Audio & video file analysis")
         }
@@ -990,11 +987,6 @@ struct JeffChargeAccountView: View {
                 JeffL10n.t("Images & edits", fa: "تصویر و ویرایش"),
                 pct: s.imageUsedPct,
                 detail: "\(s.imageStatus == "available" ? JeffL10n.t("Available", fa: "در دسترس") : JeffL10n.t("Limited", fa: "محدود موقت")) · \(localizeSubPhrase(s.imageAccessLabel))"
-            )
-            subMeterRow(
-                JeffL10n.t("Video", fa: "ویدیو"),
-                pct: s.videoAllowed ? s.videoUsedPct : 100.0,
-                detail: s.videoAllowed ? (s.videoStatus == "available" ? JeffL10n.t("Available", fa: "در دسترس") : JeffL10n.t("Limited", fa: "محدود موقت")) : JeffL10n.t("Not included", fa: "غیرفعال")
             )
         }
         .padding(14)

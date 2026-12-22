@@ -1,4 +1,5 @@
 import SwiftUI
+import WebKit
 import AVKit
 import Photos
 import QuickLook
@@ -1281,6 +1282,51 @@ private struct JeffCachedRemoteImageBox: View {
             await MainActor.run { self.uiImage = decoded }
         } else {
             await MainActor.run { self.failed = true }
+        }
+    }
+}
+
+struct JeffInAppVideoItem: Identifiable {
+    let id = UUID()
+    let url: URL
+}
+
+private struct JeffWebVideoRepresentable: UIViewRepresentable {
+    let targetURL: URL
+    func makeUIView(context: Context) -> WKWebView {
+        let cfg = WKWebViewConfiguration()
+        cfg.allowsInlineMediaPlayback = true
+        cfg.mediaTypesRequiringUserActionForPlayback = []
+        let wv = WKWebView(frame: .zero, configuration: cfg)
+        wv.isOpaque = false
+        wv.backgroundColor = .black
+        wv.scrollView.backgroundColor = .black
+        return wv
+    }
+    func updateUIView(_ uiView: WKWebView, context: Context) {
+        let loadTarget = JeffVideoLinkExtractor.youtubeEmbedURL(for: targetURL) ?? targetURL
+        if uiView.url != loadTarget {
+            uiView.load(URLRequest(url: loadTarget))
+        }
+    }
+}
+
+struct JeffInAppVideoModal: View {
+    let url: URL
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        NavigationStack {
+            JeffWebVideoRepresentable(targetURL: url)
+                .ignoresSafeArea(edges: .bottom)
+                .background(Color.black)
+                .navigationTitle(JeffI18n.pick(en: "Video Player", fa: "پخش ویدیو"))
+                .navigationBarTitleDisplayMode(.inline)
+                .toolbar {
+                    ToolbarItem(placement: .topBarLeading) {
+                        Button(JeffI18n.pick(en: "Close", fa: "بستن")) { dismiss() }
+                    }
+                }
         }
     }
 }

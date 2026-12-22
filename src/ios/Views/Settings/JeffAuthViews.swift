@@ -6,6 +6,7 @@ import Combine
 // MARK: - Jeff 4.0 Multi-Language Engine (Auto System Locale + App Override)
 extension Notification.Name {
     static let jeffOpenSubscriptionSheet = Notification.Name("jeffOpenSubscriptionSheet")
+    static let jeffOpenVideoURL = Notification.Name("jeffOpenVideoURL")
 }
 
 enum JeffI18n {
@@ -482,7 +483,8 @@ enum JeffErrorPresenter {
             || msg.contains("اینترنت") || msg.contains("شبکه") || msg.contains("اتصال") || msg.contains("زمان اتصال") {
             return (.network, JeffI18n.t("err_network"))
         }
-        if lower.contains("500") || lower.contains("502") || lower.contains("503") || lower.contains("504")
+        if msg.contains("ترافیک") || msg.contains("سقف") || msg.contains("محدود") { return (.rateLimit, JeffI18n.t("err_rate")) }
+        if msg.contains("مدل الان در دسترس") || msg.contains("پاسخی از سمت سرور") || lower.contains("500") || lower.contains("502") || lower.contains("503") || lower.contains("504")
             || lower.contains("overloaded") || lower.contains("unavailable") || lower.contains("bad gateway")
             || msg.contains("در دسترس نیست") || msg.contains("شلوغ") {
             return (.server, JeffI18n.t("err_server"))
@@ -2369,6 +2371,146 @@ struct JeffShimmerCard: View {
                 phase = 2.0
             }
         }
+    }
+}
+
+// MARK: - Jeff 4.0 Deep Research Hover Card + In-App Video/YouTube Link Cards
+enum JeffVideoLinkExtractor {
+    private static let linkRegex = try? NSRegularExpression(pattern: #"https?://[^\s\)\]>\"']+"#, options: [.caseInsensitive])
+
+    static func extractVideoURLs(from text: String) -> [URL] {
+        guard let linkRegex else { return [] }
+        let ns = text as NSString
+        let matches = linkRegex.matches(in: text, range: NSRange(location: 0, length: ns.length))
+        var seen = Set<String>()
+        var out: [URL] = []
+        for m in matches {
+            let raw = ns.substring(with: m.range).trimmingCharacters(in: CharacterSet(charactersIn: ".,;:!?"))
+            let low = raw.lowercased()
+            let cleanPath = low.split(separator: "?").first.map(String.init) ?? low
+            let isVideo = low.contains("youtube.com/watch") || low.contains("youtu.be/") || low.contains("youtube.com/shorts/")
+                || low.contains("vimeo.com/") || low.contains("aparat.com/v/")
+                || cleanPath.hasSuffix(".mp4") || cleanPath.hasSuffix(".mov") || cleanPath.hasSuffix(".webm") || cleanPath.hasSuffix(".m4v")
+            if isVideo, !seen.contains(raw), let u = URL(string: raw) {
+                seen.insert(raw)
+                out.append(u)
+            }
+        }
+        return Array(out.prefix(3))
+    }
+
+    static func youtubeEmbedURL(for url: URL) -> URL? {
+        let s = url.absoluteString
+        let low = s.lowercased()
+        var vid: String? = nil
+        if low.contains("youtu.be/") {
+            vid = url.pathComponents.last
+        } else if low.contains("youtube.com/shorts/") {
+            vid = url.pathComponents.last
+        } else if low.contains("youtube.com/watch"), let comps = URLComponents(url: url, resolvingAgainstBaseURL: false) {
+            vid = comps.queryItems?.first(where: { $0.name == "v" })?.value
+        }
+        guard let vid, !vid.isEmpty, vid != "/" else { return nil }
+        return URL(string: "https://www.youtube-nocookie.com/embed/\(vid)?playsinline=1&autoplay=1")
+    }
+}
+
+struct JeffDeepResearchHoverCard: View {
+    @State private var pulse = false
+    @State private var stepIdx = 0
+
+    private var steps: [String] {
+        switch JeffI18n.langCode {
+        case "fa": return ["جستجوی منابع معتبر...", "بررسی و تطبیق داده‌ها...", "نگارش گزارش جامع..."]
+        case "ar": return ["البحث في المصادر...", "تحليل البيانات...", "إعداد التقرير الشامل..."]
+        default: return ["Searching sources...", "Cross-checking findings...", "Synthesizing full report..."]
+        }
+    }
+
+    var body: some View {
+        HStack(spacing: 11) {
+            ZStack {
+                Circle()
+                    .fill(Color.cyan.opacity(0.16))
+                    .frame(width: 34, height: 34)
+                    .scaleEffect(pulse ? 1.12 : 0.94)
+                Image(systemName: "globe.americas.fill")
+                    .font(.system(size: 15, weight: .semibold))
+                    .foregroundStyle(.cyan)
+            }
+            VStack(alignment: .leading, spacing: 2) {
+                Text(JeffI18n.pick(en: "Deep Research in Progress", fa: "تحقیق عمیق در حال انجام است"))
+                    .font(.system(size: 12.5, weight: .semibold))
+                    .foregroundStyle(ChatColors.primaryText)
+                Text(steps[stepIdx % steps.count])
+                    .font(.system(size: 11.5))
+                    .foregroundStyle(.cyan)
+                    .id(stepIdx)
+                    .transition(.opacity)
+            }
+            Spacer(minLength: 4)
+            ProgressView()
+                .controlSize(.small)
+                .tint(.cyan)
+        }
+        .padding(.horizontal, 13)
+        .padding(.vertical, 10)
+        .background(Color(UIColor.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 14))
+        .overlay(RoundedRectangle(cornerRadius: 14).stroke(Color.cyan.opacity(0.3), lineWidth: 1))
+        .padding(.top, 6)
+        .padding(.bottom, 8)
+        .environment(\.layoutDirection, JeffI18n.isRTL ? .rightToLeft : .leftToRight)
+        .onAppear {
+            withAnimation(.easeInOut(duration: 1.1).repeatForever(autoreverses: true)) { pulse = true }
+        }
+        .task {
+            while !Task.isCancelled {
+                try? await Task.sleep(nanoseconds: 2_600_000_000)
+                guard !Task.isCancelled else { break }
+                withAnimation(.easeInOut(duration: 0.3)) { stepIdx = (stepIdx + 1) % max(1, steps.count) }
+            }
+        }
+    }
+}
+
+struct JeffVideoLinkCardsView: View {
+    let urls: [URL]
+    var body: some View {
+        VStack(spacing: 8) {
+            ForEach(urls, id: \.absoluteString) { u in
+                let isYT = u.absoluteString.lowercased().contains("youtu")
+                Button {
+                    NotificationCenter.default.post(name: .jeffOpenVideoURL, object: u)
+                } label: {
+                    HStack(spacing: 10) {
+                        Image(systemName: "play.circle.fill")
+                            .font(.system(size: 24))
+                            .foregroundStyle(isYT ? Color.red : Color.cyan)
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(isYT
+                                 ? JeffI18n.pick(en: "Watch Video in App", fa: "پخش ویدیو در برنامه")
+                                 : JeffI18n.pick(en: "Play Video", fa: "پخش ویدیو"))
+                                .font(.system(size: 13, weight: .semibold))
+                                .foregroundStyle(ChatColors.primaryText)
+                            Text(u.host ?? u.absoluteString)
+                                .font(.system(size: 11))
+                                .foregroundStyle(.secondary)
+                                .lineLimit(1)
+                        }
+                        Spacer()
+                        Image(systemName: "chevron.right")
+                            .font(.system(size: 11, weight: .semibold))
+                            .foregroundStyle(.secondary)
+                    }
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 10)
+                    .background(Color(UIColor.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 14))
+                    .overlay(RoundedRectangle(cornerRadius: 14).stroke(Color.primary.opacity(0.1), lineWidth: 0.9))
+                }
+                .buttonStyle(.plain)
+            }
+        }
+        .padding(.vertical, 6)
     }
 }
 

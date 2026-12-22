@@ -28,12 +28,23 @@ struct AssistantBlockView: View {
         switch block.kind {
         case .text:
             if !block.content.isEmpty {
-                textBlockView
-                    .padding(.vertical, 2)
-                    .background(
-                        RoundedRectangle(cornerRadius: 8)
-                            .fill(ChatColors.accent.opacity(isHighlighted ? 0.10 : 0))
-                    )
+                let isResearchPending = isActiveMessage && (block.content.contains("تحقیق عمیق شما در پس‌زمینه") || block.content.lowercased().contains("deep research started")) && !block.content.contains("## ")
+                let videoLinks = JeffVideoLinkExtractor.extractVideoURLs(from: block.content)
+                VStack(alignment: .leading, spacing: 6) {
+                    textBlockView
+                        .padding(.vertical, 4)
+                        .background(
+                            RoundedRectangle(cornerRadius: 8)
+                                .fill(ChatColors.accent.opacity(isHighlighted ? 0.10 : 0))
+                        )
+                    if isResearchPending {
+                        JeffDeepResearchHoverCard()
+                    }
+                    if !videoLinks.isEmpty {
+                        JeffVideoLinkCardsView(urls: videoLinks)
+                    }
+                }
+                .padding(.vertical, 2)
             }
         case .thinking:
             ThinkingBlockView(

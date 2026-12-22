@@ -398,6 +398,7 @@ struct AIChatView: View {
     @State var hasInjectedShareContent = false
     @State var showModelPicker = false
     @State var showJeffChargeSheet = false
+    @State var jeffVideoItem: JeffInAppVideoItem? = nil
     @State var showThinkingLevelSheet = false
     @State var showSessionSkills = false
     @State var showSessionMCPs = false
@@ -1153,6 +1154,14 @@ struct AIChatView: View {
                     }
                 }
                 .zIndex(999)
+            }
+        }
+        .sheet(item: $jeffVideoItem) { item in
+            JeffInAppVideoModal(url: item.url)
+        }
+        .onReceive(NotificationCenter.default.publisher(for: .jeffOpenVideoURL)) { note in
+            if let u = note.object as? URL {
+                jeffVideoItem = JeffInAppVideoItem(url: u)
             }
         }
         .onReceive(NotificationCenter.default.publisher(for: .jeffOpenSubscriptionSheet)) { _ in
