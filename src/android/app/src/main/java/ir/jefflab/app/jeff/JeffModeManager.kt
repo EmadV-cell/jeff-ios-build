@@ -94,10 +94,6 @@ object JeffModeManager {
         "You are Jeff AI assistant in direct Chat Mode. " +
             "Local Linux shell, workspace file, and agent browser tools are disabled in this mode, while built-in image creation/editing, voice/TTS audio generation, and web search remain active. " +
             "Reply naturally, accurately, and concisely in the user's language."
-    } else {
-        "You are Jeff AI assistant in direct Chat Mode. " +
-            "System shell, file, browser, and agentic tools are intentionally disabled in this mode. " +
-            "Reply naturally, accurately, and concisely in the user's language."
     }
 
     fun suggestions(modelId: String, isDo: Boolean, isFa: Boolean): List<JeffPromptSuggestion> {
