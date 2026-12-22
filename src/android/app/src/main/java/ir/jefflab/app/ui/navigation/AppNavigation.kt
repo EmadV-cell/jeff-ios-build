@@ -1423,6 +1423,7 @@ fun AppNavigation(
                 initCommand = initCommand,
                 sessionId = sessionId,
             )
+            }
         }
 
         composable(Routes.MEMORY) {
