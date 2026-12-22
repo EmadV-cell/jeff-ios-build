@@ -477,12 +477,22 @@ final class ImageAttachment: NSTextAttachment {
                     img = nil
                 }
             } else if let url = URL(string: src), url.scheme == "http" || url.scheme == "https" {
-                imgLogger.info("[JeffLabImage][Load] fetching HTTP(S) url=\(src)")
-                if let data = try? Data(contentsOf: url) {
-                    imgLogger.info("[JeffLabImage][Load] HTTP fetched \(data.count) bytes src=\(src)")
+                // Never feed audio/video URLs into the image decoder (prevents .mp3/.mp4 crash!)
+                if JeffMediaDiskCache.mediaKind(for: src) != .image {
+                    _ = await JeffMediaDiskCache.downloadAndCache(url: url, rawSource: src)
+                    img = nil
+                } else if let cached = JeffMediaDiskCache.cachedData(for: src), JeffMediaDiskCache.looksLikeImage(cached) {
+                    imgLogger.info("[JeffLabImage][Load] DISK CACHE HIT \(cached.count) bytes src=\(src)")
+                    fileURL = JeffMediaDiskCache.fileURL(for: src)
+                    img = downsampleImageData(cached, maxPixelSize: displayTargetPixels(for: cached, screenScale: screenScale))
+                } else if let saved = await JeffMediaDiskCache.downloadAndCache(url: url, rawSource: src),
+                          let data = try? Data(contentsOf: saved),
+                          JeffMediaDiskCache.looksLikeImage(data) {
+                    imgLogger.info("[JeffLabImage][Load] HTTP downloaded & persisted \(data.count) bytes src=\(src)")
+                    fileURL = saved
                     img = downsampleImageData(data, maxPixelSize: displayTargetPixels(for: data, screenScale: screenScale))
                 } else {
-                    imgLogger.warning("[JeffLabImage][Load] HTTP fetch FAILED src=\(src)")
+                    imgLogger.warning("[JeffLabImage][Load] HTTP fetch FAILED or non-image src=\(src)")
                     img = nil
                 }
             } else if let url = URL(string: src) {

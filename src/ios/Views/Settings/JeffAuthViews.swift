@@ -2232,3 +2232,137 @@ struct JeffNativeAuthView: View {
         }
     }
 }
+
+// MARK: - Jeff 4.0 Persistent Local Media Cache (ignores ?exp= so media stays offline forever)
+enum JeffMediaKind {
+    case image, audio, video
+}
+
+enum JeffMediaDiskCache {
+    static let audioExts: Set<String> = ["mp3", "wav", "m4a", "aac", "ogg", "flac", "opus", "caf"]
+    static let videoExts: Set<String> = ["mp4", "mov", "m4v", "webm", "mkv", "avi"]
+
+    static func cleanExtension(for raw: String) -> String {
+        let noQuery = raw.split(separator: "?", maxSplits: 1).first.map(String.init) ?? raw
+        let noFrag = noQuery.split(separator: "#", maxSplits: 1).first.map(String.init) ?? noQuery
+        return URL(string: noFrag)?.pathExtension.lowercased()
+            ?? (noFrag as NSString).pathExtension.lowercased()
+    }
+
+    static func mediaKind(for raw: String) -> JeffMediaKind {
+        let ext = cleanExtension(for: raw)
+        if audioExts.contains(ext) { return .audio }
+        if videoExts.contains(ext) { return .video }
+        return .image
+    }
+
+    static func stableKey(for raw: String) -> String {
+        let base = (raw.split(separator: "?", maxSplits: 1).first.map(String.init) ?? raw)
+            .split(separator: "#", maxSplits: 1).first.map(String.init) ?? raw
+        var h1: UInt64 = 0xcbf29ce484222325
+        var h2: UInt64 = 0x84222325cbf29ce4
+        for b in base.utf8 {
+            h1 ^= UInt64(b); h1 = h1 &* 0x100000001b3
+            h2 ^= UInt64(b) &* 31; h2 = h2 &* 0x9e3779b97f4a7c15
+        }
+        return String(format: "%016llx%016llx", h1, h2)
+    }
+
+    static var cacheDir: URL {
+        let root = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first!
+        let dir = root.appendingPathComponent("JeffMediaCache", isDirectory: true)
+        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        return dir
+    }
+
+    static func fileURL(for raw: String) -> URL {
+        let ext = cleanExtension(for: raw)
+        let safeExt = ext.isEmpty ? "bin" : ext
+        return cacheDir.appendingPathComponent("\(stableKey(for: raw)).\(safeExt)")
+    }
+
+    static func cachedData(for raw: String) -> Data? {
+        let url = fileURL(for: raw)
+        guard FileManager.default.fileExists(atPath: url.path) else { return nil }
+        return try? Data(contentsOf: url)
+    }
+
+    static func save(_ data: Data, for raw: String) {
+        guard !data.isEmpty else { return }
+        try? data.write(to: fileURL(for: raw), options: .atomic)
+    }
+
+    static func looksLikeImage(_ data: Data) -> Bool {
+        guard data.count >= 12 else { return false }
+        let b = [UInt8](data.prefix(12))
+        if b[0] == 0x89 && b[1] == 0x50 && b[2] == 0x4E && b[3] == 0x47 { return true } // PNG
+        if b[0] == 0xFF && b[1] == 0xD8 && b[2] == 0xFF { return true } // JPEG
+        if b[0] == 0x47 && b[1] == 0x49 && b[2] == 0x46 { return true } // GIF
+        if b[0] == 0x52 && b[1] == 0x49 && b[2] == 0x46 && b[3] == 0x46 && b[8] == 0x57 && b[9] == 0x45 { return true } // WEBP
+        if b[4] == 0x66 && b[5] == 0x74 && b[6] == 0x79 && b[7] == 0x70 { return true } // HEIC/AVIF
+        return false
+    }
+
+    static func downloadAndCache(url: URL, rawSource: String) async -> URL? {
+        let local = fileURL(for: rawSource)
+        if FileManager.default.fileExists(atPath: local.path),
+           let sz = (try? local.resourceValues(forKeys: [.fileSizeKey]))?.fileSize, sz > 0 {
+            return local
+        }
+        let cfg = URLSessionConfiguration.default
+        cfg.timeoutIntervalForRequest = 30
+        cfg.timeoutIntervalForResource = 90
+        let sess = URLSession(configuration: cfg)
+        for attempt in 0..<2 {
+            var req = URLRequest(url: url)
+            req.setValue("JeffApp/4.0", forHTTPHeaderField: "User-Agent")
+            if let (data, resp) = try? await sess.data(for: req),
+               let http = resp as? HTTPURLResponse, (200...299).contains(http.statusCode),
+               !data.isEmpty {
+                save(data, for: rawSource)
+                return local
+            }
+            if attempt == 0 {
+                try? await Task.sleep(nanoseconds: 700_000_000)
+            }
+        }
+        return nil
+    }
+}
+
+struct JeffShimmerCard: View {
+    var icon: String = "photo"
+    var title: String = "Generating..."
+    var height: CGFloat = 170
+    @State private var phase: CGFloat = -1.0
+
+    var body: some View {
+        ZStack {
+            RoundedRectangle(cornerRadius: 16)
+                .fill(Color(UIColor.secondarySystemGroupedBackground))
+            LinearGradient(
+                colors: [Color.clear, Color.white.opacity(0.08), Color.clear],
+                startPoint: UnitPoint(x: phase - 0.5, y: 0.2),
+                endPoint: UnitPoint(x: phase + 0.5, y: 0.8)
+            )
+            .clipShape(RoundedRectangle(cornerRadius: 16))
+            VStack(spacing: 8) {
+                Image(systemName: icon)
+                    .font(.system(size: 22, weight: .medium))
+                    .foregroundStyle(Color.cyan.opacity(0.9))
+                Text(title)
+                    .font(.system(size: 12.5, weight: .medium))
+                    .foregroundStyle(ChatColors.secondaryText)
+            }
+        }
+        .frame(maxWidth: 320)
+        .frame(height: height)
+        .overlay(RoundedRectangle(cornerRadius: 16).stroke(Color.primary.opacity(0.09), lineWidth: 1))
+        .onAppear {
+            withAnimation(.linear(duration: 1.5).repeatForever(autoreverses: false)) {
+                phase = 2.0
+            }
+        }
+    }
+}
+

@@ -2841,14 +2841,14 @@ struct ToolLiveSheet: View {
 
     private var toolTitle: String {
         switch block.kind {
-        case .shellTool: return "JeffLab is using Shell"
+        case .shellTool: return "Jeff is using Shell"
         case .fileReadTool: return "JeffLab is reading File"
-        case .fileWriteTool: return "JeffLab is using Editor"
+        case .fileWriteTool: return "Jeff is using Editor"
         case .fileEditTool: return "JeffLab is editing File"
-        case .browserTool: return "JeffLab is using Browser"
+        case .browserTool: return "Jeff is using Browser"
         case .readImageTool: return "JeffLab is reading Image"
-        case .memoryTool: return "JeffLab is using Memory"
-        case .delegateTool: return "JeffLab is using an Agent"
+        case .memoryTool: return "Jeff is using Memory"
+        case .delegateTool: return "Jeff is using an Agent"
         case .userAskTool: return "JeffLab is asking you"
         case .info: return "JeffLab"
         case .text: return "JeffLab"

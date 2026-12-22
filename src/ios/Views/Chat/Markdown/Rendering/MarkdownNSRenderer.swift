@@ -707,6 +707,26 @@ final class MarkdownNSRenderer {
     // MARK: Media Attachments (inline .image nodes rendered as block-level attachments)
 
     private func renderImageAttachment(source: String) -> NSAttributedString {
+        // Intercept audio/video emitted with markdown image syntax (![audio](...mp3)) so it NEVER crashes!
+        let mKind = JeffMediaDiskCache.mediaKind(for: source)
+        if mKind == .audio || mKind == .video, let url = URL(string: source) {
+            if url.scheme == "http" || url.scheme == "https" {
+                Task.detached(priority: .utility) { _ = await JeffMediaDiskCache.downloadAndCache(url: url, rawSource: source) }
+            }
+            let icon = mKind == .audio ? "🎧" : "🎬"
+            let label = mKind == .audio
+                ? JeffI18n.pick(en: "Play audio message", fa: "پخش پیام صوتی")
+                : JeffI18n.pick(en: "Play video", fa: "پخش ویدیو")
+            let targetURL = JeffMediaDiskCache.fileURL(for: source)
+            let linkURL = FileManager.default.fileExists(atPath: targetURL.path) ? targetURL : url
+            let attr = NSMutableAttributedString(string: "  \(icon)  \(label)  \n", attributes: [
+                .font: UIFont.systemFont(ofSize: 13.5, weight: .semibold),
+                .foregroundColor: UIColor.systemCyan,
+                .backgroundColor: UIColor.secondarySystemFill.withAlphaComponent(0.65),
+                .link: linkURL,
+            ])
+            return attr
+        }
         let attachment: ImageAttachment
         if let cached = imageAttachmentCache[source] {
             AppLogger(category: "AttachHotPath").info("[IMG][RENDER] REUSE src=\(ImageAttachment.shortSrc(source)) ptr=\(ObjectIdentifier(cached).hashValue & 0xFFFFFF) loaded=\(cached.loadedImage != nil)")

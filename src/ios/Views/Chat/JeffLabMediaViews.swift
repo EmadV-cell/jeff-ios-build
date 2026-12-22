@@ -684,30 +684,11 @@ private struct JeffLabImageView: View {
                     }
             }
         } else if let url {
-            // Fall through to default async loading for non-minis URLs
-            let maxH = UIScreen.main.bounds.height / 2
-            AsyncImage(url: url) { phase in
-                switch phase {
-                case .success(let image):
-                    image
-                        .resizable()
-                        .aspectRatio(contentMode: .fit)
-                        .frame(maxWidth: 400, maxHeight: maxH, alignment: .leading)
-                        .clipShape(RoundedRectangle(cornerRadius: 8))
-                        .overlay(RoundedRectangle(cornerRadius: 8)
-                            .stroke(Color(UIColor.separator).opacity(0.5), lineWidth: 0.5))
-                        .shadow(color: .black.opacity(0.15), radius: 4, x: 0, y: 2)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .onTapGesture { showFullscreen = true }
-                        .fullScreenCover(isPresented: $showFullscreen) {
-                            AsyncImagePreviewView(url: url)
-                        }
-                case .failure:
-                    Label("Image failed to load", systemImage: "photo")
-                        .foregroundColor(ChatColors.secondaryText)
-                default:
-                    ProgressView()
-                }
+            let mKind = JeffMediaDiskCache.mediaKind(for: url.absoluteString)
+            if mKind == .audio || mKind == .video {
+                JeffRemoteMediaBox(url: url, kind: mKind)
+            } else {
+                JeffCachedRemoteImageBox(url: url)
             }
         }
     }
@@ -1190,4 +1171,117 @@ struct JeffLabHTMLPreviewView: View {
 // of the hosting controller, so no Done and no Share were installed. Its
 // [T-ios-file-preview-stale-cache] reloadData() workaround is obsolete with
 // the native presentation, which builds a fresh preview per open.
+
+private struct JeffRemoteMediaBox: View {
+    let url: URL
+    let kind: JeffMediaKind
+    @State private var localURL: URL? = nil
+    @State private var failed = false
+
+    var body: some View {
+        Group {
+            if let fileURL = localURL {
+                if kind == .audio {
+                    JeffLabAudioPlayerView(url: fileURL, fileURL: fileURL)
+                } else {
+                    JeffLabVideoPlayerView(url: fileURL, fileURL: fileURL)
+                }
+            } else if failed {
+                Button {
+                    failed = false
+                    Task { await fetch() }
+                } label: {
+                    Label(JeffI18n.t("retry"), systemImage: kind == .audio ? "waveform" : "film")
+                        .font(.subheadline.weight(.medium))
+                        .padding(.horizontal, 14).padding(.vertical, 10)
+                        .background(Color(UIColor.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 12))
+                }
+                .buttonStyle(.plain)
+            } else {
+                JeffShimmerCard(
+                    icon: kind == .audio ? "waveform" : "film",
+                    title: kind == .audio
+                        ? JeffI18n.pick(en: "Preparing audio...", fa: "در حال آماده‌سازی صدا...")
+                        : JeffI18n.pick(en: "Preparing video...", fa: "در حال آماده‌سازی ویدیو..."),
+                    height: kind == .audio ? 78 : 180
+                )
+            }
+        }
+        .task(id: url.absoluteString) { await fetch() }
+    }
+
+    private func fetch() async {
+        let local = await JeffMediaDiskCache.downloadAndCache(url: url, rawSource: url.absoluteString)
+        await MainActor.run {
+            if let local { self.localURL = local }
+            else { self.failed = true }
+        }
+    }
+}
+
+private struct JeffCachedRemoteImageBox: View {
+    let url: URL
+    @State private var uiImage: UIImage? = nil
+    @State private var failed = false
+    @State private var showFullscreen = false
+
+    var body: some View {
+        let maxH = UIScreen.main.bounds.height / 2
+        Group {
+            if let img = uiImage {
+                Image(uiImage: img)
+                    .resizable()
+                    .aspectRatio(contentMode: .fit)
+                    .frame(maxWidth: 400, maxHeight: maxH, alignment: .leading)
+                    .clipShape(RoundedRectangle(cornerRadius: 14))
+                    .overlay(RoundedRectangle(cornerRadius: 14).stroke(Color.primary.opacity(0.12), lineWidth: 0.8))
+                    .shadow(color: .black.opacity(0.2), radius: 8, x: 0, y: 3)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .onTapGesture { showFullscreen = true }
+                    .fullScreenCover(isPresented: $showFullscreen) {
+                        AsyncImagePreviewView(url: JeffMediaDiskCache.fileURL(for: url.absoluteString))
+                    }
+            } else if failed {
+                Button {
+                    failed = false
+                    Task { await fetch() }
+                } label: {
+                    HStack(spacing: 8) {
+                        Image(systemName: "arrow.clockwise")
+                        Text(JeffI18n.pick(en: "Tap to reload image", fa: "تلاش مجدد برای نمایش تصویر"))
+                    }
+                    .font(.caption.weight(.medium))
+                    .foregroundStyle(ChatColors.secondaryText)
+                    .padding(.horizontal, 14).padding(.vertical, 12)
+                    .background(Color(UIColor.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 14))
+                }
+                .buttonStyle(.plain)
+            } else {
+                JeffShimmerCard(
+                    icon: "photo.fill",
+                    title: JeffI18n.pick(en: "Loading image...", fa: "در حال دریافت تصویر..."),
+                    height: 220
+                )
+            }
+        }
+        .task(id: url.absoluteString) { await fetch() }
+    }
+
+    private func fetch() async {
+        if let data = JeffMediaDiskCache.cachedData(for: url.absoluteString),
+           JeffMediaDiskCache.looksLikeImage(data),
+           let decoded = UIImage(data: data) {
+            await MainActor.run { self.uiImage = decoded }
+            return
+        }
+        if let saved = await JeffMediaDiskCache.downloadAndCache(url: url, rawSource: url.absoluteString),
+           let data = try? Data(contentsOf: saved),
+           JeffMediaDiskCache.looksLikeImage(data),
+           let decoded = UIImage(data: data) {
+            await MainActor.run { self.uiImage = decoded }
+        } else {
+            await MainActor.run { self.failed = true }
+        }
+    }
+}
 

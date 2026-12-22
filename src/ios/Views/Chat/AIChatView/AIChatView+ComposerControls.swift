@@ -212,8 +212,12 @@ extension AIChatView {
     }
 
 
+    @ViewBuilder
     private var jeffModeTogglePill: some View {
-        JeffModeTogglePillView()
+        if !(vm.editingMessageId != nil) {
+            JeffModeTogglePillView()
+                .fixedSize(horizontal: true, vertical: false)
+        }
     }
 
     /// `/` button that opens the slash command menu.
@@ -555,12 +559,13 @@ struct JeffModeTogglePillView: View {
         .padding(3)
         .background(Color(UIColor.tertiarySystemFill), in: Capsule())
         .overlay(Capsule().stroke(Color.primary.opacity(0.08), lineWidth: 0.8))
+        .fixedSize(horizontal: true, vertical: false)
     }
     private func modeBtn(title: String, icon: String, selected: Bool, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             HStack(spacing: 4) {
                 Image(systemName: icon).font(.system(size: 10.5, weight: .semibold))
-                Text(title).font(.system(size: 11.5, weight: selected ? .bold : .medium))
+                Text(title).font(.system(size: 11.5, weight: selected ? .bold : .medium)).lineLimit(1).fixedSize(horizontal: true, vertical: false)
             }
             .padding(.horizontal, 9).padding(.vertical, 5)
             .background(selected ? (mgr.isDoMode ? Color.cyan.opacity(0.22) : Color.primary.opacity(0.14)) : Color.clear, in: Capsule())

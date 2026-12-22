@@ -236,17 +236,6 @@ struct JeffAccountView: View {
                             }
                         }
                         Spacer()
-                        NavigationLink {
-                            JeffChargeAccountView()
-                        } label: {
-                            Text(JeffI18n.t("upgrade"))
-                                .font(.system(size: 12.5, weight: .bold))
-                                .foregroundStyle(Color(red: 0x0B/255, green: 0x12/255, blue: 0x1A/255))
-                                .padding(.horizontal, 14)
-                                .padding(.vertical, 8)
-                                .background(Color.cyan, in: Capsule())
-                        }
-                        .buttonStyle(.plain)
                     }
                 }
                 .padding(.vertical, 6)
@@ -934,10 +923,17 @@ struct JeffChargeAccountView: View {
                     .frame(maxWidth: .infinity)
                     .padding(.vertical, 36)
             } else if let data = usageData {
+                let priPct = Int((auth.subscription?.primaryUsedPct ?? 0).rounded())
+                let wkPct = Int((auth.subscription?.weeklyUsedPct ?? 0).rounded())
+                let topShare: Int = {
+                    let tot = max(1, data.byModel.reduce(Int64(0)) { $0 + $1.usedToman })
+                    let mx = data.byModel.map(\.usedToman).max() ?? 0
+                    return Int((Double(mx) * 100.0 / Double(tot)).rounded())
+                }()
                 HStack(spacing: 8) {
-                    usageMetricCard(JeffL10n.t("Total Spend", fa: "مجموع مصرف"), fmtToman(data.totalToman))
-                    usageMetricCard(JeffL10n.t("Requests", fa: "درخواست‌ها"), fmtNum(Int64(data.totalRequests)))
-                    usageMetricCard(JeffL10n.t("Tokens", fa: "توکن‌ها"), fmtCompactTokens(data.totalTokens))
+                    usageMetricCard(JeffI18n.pick(en: "Current Window", fa: "سهمیه پنجره"), "\(priPct)%")
+                    usageMetricCard(JeffI18n.pick(en: "Weekly Share", fa: "سهمیه هفتگی"), "\(wkPct)%")
+                    usageMetricCard(JeffI18n.pick(en: "Top Model", fa: "مدل اصلی"), "\(topShare)%")
                 }
 
                 usageBarChartCard(data)
@@ -1134,27 +1130,35 @@ struct JeffChargeAccountView: View {
 
     private func usageModelsCard(_ data: JeffUsageChartData) -> some View {
         let totalM = max(1, data.byModel.reduce(Int64(0)) { $0 + $1.usedToman })
-        return VStack(alignment: .leading, spacing: 10) {
-            Text(JeffL10n.t("Usage by Model", fa: "تفکیک مصرف بر اساس مدل"))
+        let totalR = max(1, data.byModel.reduce(0) { $0 + $1.requests })
+        return VStack(alignment: .leading, spacing: 11) {
+            Text(JeffI18n.pick(en: "Usage by Model", fa: "سهم مصرف بر اساس مدل"))
                 .font(.subheadline.bold())
             ForEach(data.byModel) { m in
-                let ratio = min(1.0, max(0.0, Double(m.usedToman) / Double(totalM)))
-                VStack(alignment: .leading, spacing: 4) {
+                let usageRatio = min(1.0, max(0.0, Double(m.usedToman) / Double(totalM)))
+                let usagePct = Int((usageRatio * 100.0).rounded())
+                let reqPct = Int((min(1.0, max(0.0, Double(m.requests) / Double(totalR))) * 100.0).rounded())
+                let tint = JeffModelMeta.tint(for: m.displayName)
+                VStack(alignment: .leading, spacing: 5) {
                     HStack {
                         Text(m.displayName)
                             .font(.caption.weight(.semibold))
                         Spacer()
-                        Text("\(fmtToman(m.usedToman)) · \(fmtNum(Int64(m.requests)))")
-                            .font(.caption2)
-                            .foregroundStyle(.secondary)
+                        Text(JeffI18n.pick(
+                            en: "\(usagePct)% usage · \(reqPct)% reqs",
+                            fa: "\(usagePct)٪ مصرف · \(reqPct)٪ درخواست"
+                        ))
+                        .font(.caption2.monospacedDigit())
+                        .foregroundStyle(.secondary)
                     }
-                    ProgressView(value: ratio, total: 1.0)
-                        .tint(.blue)
+                    ProgressView(value: usageRatio, total: 1.0)
+                        .tint(tint)
                 }
             }
         }
         .padding(14)
-        .background(Color(UIColor.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 14))
+        .background(Color(UIColor.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 16))
+        .overlay(RoundedRectangle(cornerRadius: 16).stroke(Color.primary.opacity(0.07), lineWidth: 0.8))
     }
 
     @ViewBuilder
