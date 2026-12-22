@@ -274,14 +274,6 @@ fun JeffChargeAccountScreen(
         }
     }
 
-    LaunchedEffect(customInput, customInputTouched) {
-        if (!customInputTouched) return@LaunchedEffect
-        val parsed = toAsciiDigitsOnly(customInput).toLongOrNull() ?: return@LaunchedEffect
-        if (parsed < 50_000L) return@LaunchedEffect
-        delay(320)
-        loadQuote(toman = parsed, syncField = false)
-    }
-
     DisposableEffect(lifecycleOwner) {
         val observer = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_RESUME) {
