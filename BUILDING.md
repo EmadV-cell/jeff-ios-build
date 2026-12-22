@@ -19,7 +19,7 @@ without them will fail at the native build step:
 
 ```sh
 git clone --recurse-submodules https://github.com/OpenMinis/OpenMinis.git
-cd OpenMinis
+cd Jeff Lab
 
 # Already cloned without --recurse-submodules?
 git submodule update --init --recursive
@@ -27,8 +27,8 @@ git submodule update --init --recursive
 
 | Submodule | Repository | Used by |
 |---|---|---|
-| `deps/ish` | [OpenMinis/ish-arm64](https://github.com/OpenMinis/ish-arm64) | iOS sandbox kernel |
-| `deps/proot` | [OpenMinis/proot](https://github.com/OpenMinis/proot) | Android sandbox |
+| `deps/ish` | [Jeff Lab/ish-arm64](https://github.com/OpenMinis/ish-arm64) | iOS sandbox kernel |
+| `deps/proot` | [Jeff Lab/proot](https://github.com/OpenMinis/proot) | Android sandbox |
 
 ### Build-time customization
 

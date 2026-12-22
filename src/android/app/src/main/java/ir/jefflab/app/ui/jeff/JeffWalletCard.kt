@@ -174,13 +174,6 @@ fun JeffWalletCard(
                         }
                     }
                 }
-                Button(
-                    onClick = { showSubSheet = true },
-                    shape = CircleShape,
-                    colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF38BDF8), contentColor = Color(0xFF0B121A)),
-                ) {
-                    Text(JeffI18n.t(context, "upgrade"), fontWeight = FontWeight.Bold)
-                }
             }
         }
     }

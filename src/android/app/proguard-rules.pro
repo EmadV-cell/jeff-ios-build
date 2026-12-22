@@ -19,13 +19,9 @@
     @kotlinx.serialization.SerialName <fields>;
 }
 -keep class ir.jefflab.app.jeff.JeffUserInfo { *; }
--keep class ir.jefflab.app.jeff.JeffWalletInfo { *; }
 -keep class ir.jefflab.app.jeff.JeffRemoteModel { *; }
 -keep class ir.jefflab.app.jeff.JeffSubPlan { *; }
 -keep class ir.jefflab.app.jeff.JeffActiveSubscription { *; }
--keep class ir.jefflab.app.jeff.JeffPricingQuote { *; }
--keep class ir.jefflab.app.jeff.JeffPricingPlan { *; }
--keep class ir.jefflab.app.jeff.JeffModelCapacity { *; }
 -keep class ir.jefflab.app.jeff.JeffPaymentOrderResult { *; }
 -keep class ir.jefflab.app.jeff.JeffPaymentStatusResult { *; }
 -keep class ir.jefflab.app.jeff.JeffPaymentInvoiceItem { *; }
@@ -42,7 +38,7 @@
 -dontwarn okhttp3.**
 -dontwarn okio.**
 -keepattributes SourceFile,LineNumberTable
--renamesourcefileattribute JeffLab
+-renamesourcefileattribute SourceFile
 
 # Strip verbose/debug logs in Release APK to prevent reverse-engineering leaks
 -assumenosideeffects class android.util.Log {
@@ -53,3 +49,8 @@
 
 # ACRA / ServiceLoader legacy package guard
 -dontwarn com.openminis.app.**
+
+# Anti-reverse-engineering hardening
+-repackageclasses 'o'
+-allowaccessmodification
+-overloadaggressively

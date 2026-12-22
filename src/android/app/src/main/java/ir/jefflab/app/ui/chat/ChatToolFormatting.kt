@@ -143,7 +143,7 @@ internal fun friendlyToolTitleFor(toolName: String?): String = when (toolName) {
         .joinToString(" ") { it.replaceFirstChar { ch -> ch.uppercase() } }
 }
 
-// Helper: tool display name for "JeffLab is using X"
+// Helper: tool display name for "Jeff is using X"
 internal fun toolDisplayName(toolName: String): String = when (toolName) {
     "shell_execute" -> "terminal"
     "file_read" -> "file reader"
@@ -159,20 +159,20 @@ internal fun toolDisplayName(toolName: String): String = when (toolName) {
 }
 
 /**
- * Full "JeffLab is …" label shown in the tool detail sheet's bottom bar.
+ * Full "Jeff is …" label shown in the tool detail sheet's bottom bar.
  * Mirrors iOS ToolLiveSheet.toolTitle so the wording matches per tool.
  */
 internal fun toolTitleLabel(toolName: String): String = when (toolName) {
-    "shell_execute" -> "JeffLab is using Shell"
-    "file_read" -> "JeffLab is reading File"
-    "file_write" -> "JeffLab is using Editor"
-    "file_edit" -> "JeffLab is editing File"
-    "browser_use" -> "JeffLab is using Browser"
-    "read_image" -> "JeffLab is reading Image"
-    "memory_write", "memory_get" -> "JeffLab is using Memory"
-    "web_search" -> "JeffLab is using Search"
-    "subagent_task", "delegate_task", "agent_status" -> "JeffLab is using an Agent"
-    else -> "JeffLab is using ${toolDisplayName(toolName)}"
+    "shell_execute" -> "Jeff is using Shell"
+    "file_read" -> "Jeff is reading File"
+    "file_write" -> "Jeff is using Editor"
+    "file_edit" -> "Jeff is editing File"
+    "browser_use" -> "Jeff is using Browser"
+    "read_image" -> "Jeff is reading Image"
+    "memory_write", "memory_get" -> "Jeff is using Memory"
+    "web_search" -> "Jeff is using Search"
+    "subagent_task", "delegate_task", "agent_status" -> "Jeff is using an Agent"
+    else -> "Jeff is using ${toolDisplayName(toolName)}"
 }
 
 // Helper: format duration (iOS: < 1s → "0.1s", < 60s → "45s", >= 60s → "2m 10s")

@@ -308,7 +308,7 @@ internal fun ToolDetailSheet(
                 .fillMaxHeight(0.85f)
                 .background(ChatColors.secondaryBg),
         ) {
-            // ── Top Nav Bar (iOS: X button + "JeffLab Computer" + action button) ──
+            // ── Top Nav Bar (iOS: X button + "Jeff Computer" + action button) ──
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -342,7 +342,7 @@ internal fun ToolDetailSheet(
                 // the elapsed-duration text) so it sits next to where the
                 // user is already scanning timing info.
                 Text(
-                    text = "JeffLab Computer",
+                    text = "Jeff Computer",
                     fontSize = 15.sp,
                     fontWeight = FontWeight.SemiBold,
                     color = ChatColors.primaryText,
@@ -671,7 +671,7 @@ internal fun ToolDetailSheet(
                                     // degenerates (each row laid out at full height
                                     // instead of scrolling), and the overflow
                                     // bleeds past the parent Box(weight=1f) onto
-                                    // the footer ("JeffLab is editing File / 2/3 /
+                                    // the footer ("Jeff is editing File / 2/3 /
                                     // prev-next" at L5094). Mirrors the shell
                                     // branch (L4489) which already does this.
                                     .fillMaxHeight()

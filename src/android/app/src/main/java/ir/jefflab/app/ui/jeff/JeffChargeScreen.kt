@@ -757,25 +757,27 @@ private fun JeffUsageAnalyticsSection(
         return
     }
 
-    // 3 Summary Metric Cards
+    // 3 Summary Metric Cards (percentage-only, no Toman spend leak)
+    val totalMForTop = usageData.byModel.sumOf { it.usedToman }.coerceAtLeast(1L)
+    val topSharePct = ((usageData.byModel.maxOfOrNull { it.usedToman } ?: 0L) * 100.0 / totalMForTop.toDouble()).toInt().coerceIn(0, 100)
     Row(
         modifier = Modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         UsageMetricCard(
-            label = stringResource(R.string.jeff_usage_total_spend),
-            value = formatTomanLabel(isFa, usageData.totalToman),
-            modifier = Modifier.weight(1.3f),
+            label = JeffI18n.pick(context, "Models Used", "مدل‌های استفاده‌شده"),
+            value = "${usageData.byModel.size}",
+            modifier = Modifier.weight(1f),
         )
         UsageMetricCard(
-            label = stringResource(R.string.jeff_usage_requests),
-            value = formatNumLocalized(isFa, usageData.totalRequests.toLong()),
-            modifier = Modifier.weight(0.85f),
+            label = JeffI18n.pick(context, "Top Model", "مدل اصلی"),
+            value = "$topSharePct%",
+            modifier = Modifier.weight(1f),
         )
         UsageMetricCard(
-            label = stringResource(R.string.jeff_usage_tokens),
-            value = formatCompactTokens(usageData.totalTokens),
-            modifier = Modifier.weight(0.85f),
+            label = JeffI18n.pick(context, "Total Share", "سهم کل"),
+            value = if (usageData.byModel.isNotEmpty()) "100%" else "0%",
+            modifier = Modifier.weight(1f),
         )
     }
 
@@ -941,11 +943,13 @@ private fun JeffUsageAnalyticsSection(
 
 
 
-    // Per-Model Breakdown
+    // Per-Model Breakdown (percentage-only: usage % + request %)
     if (usageData.byModel.isNotEmpty()) {
         val totalM = usageData.byModel.sumOf { it.usedToman }.coerceAtLeast(1L)
+        val totalR = usageData.byModel.sumOf { it.requests }.coerceAtLeast(1)
         Card(
-            shape = RoundedCornerShape(14.dp),
+            shape = RoundedCornerShape(16.dp),
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f)),
             colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
             modifier = Modifier.fillMaxWidth(),
         ) {
@@ -954,12 +958,15 @@ private fun JeffUsageAnalyticsSection(
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
                 Text(
-                    text = stringResource(R.string.jeff_usage_by_model),
+                    text = JeffI18n.pick(context, "Usage by Model", "سهم مصرف بر اساس مدل"),
                     style = MaterialTheme.typography.titleSmall,
                     fontWeight = FontWeight.Bold,
                 )
                 usageData.byModel.forEach { m ->
                     val ratio = (m.usedToman.toFloat() / totalM.toFloat()).coerceIn(0f, 1f)
+                    val usagePct = (ratio * 100f).toInt().coerceIn(0, 100)
+                    val reqPct = ((m.requests.toFloat() / totalR.toFloat()) * 100f).toInt().coerceIn(0, 100)
+                    val barColor = JeffModelMeta.tint(m.displayName)
                     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                         Row(
                             modifier = Modifier.fillMaxWidth(),
@@ -972,18 +979,21 @@ private fun JeffUsageAnalyticsSection(
                                 fontWeight = FontWeight.SemiBold,
                             )
                             Text(
-                                text = "${formatTomanLabel(isFa, m.usedToman)} · ${
-                                    stringResource(R.string.jeff_usage_reqs_fmt, formatNumLocalized(isFa, m.requests.toLong()))
-                                }",
+                                text = JeffI18n.pick(
+                                    context,
+                                    "$usagePct% usage · $reqPct% reqs",
+                                    "$usagePct٪ مصرف · $reqPct٪ درخواست",
+                                ),
                                 style = MaterialTheme.typography.labelSmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
                         }
                         LinearProgressIndicator(
                             progress = { ratio },
+                            color = barColor,
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .height(5.dp)
+                                .height(6.dp)
                                 .clip(RoundedCornerShape(3.dp)),
                         )
                     }

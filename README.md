@@ -1,11 +1,11 @@
-# OpenMinis
+# Jeff Lab
 
 [![License: GPL v3](https://img.shields.io/badge/License-GPLv3-blue.svg)](LICENSE)
 [![Platforms](https://img.shields.io/badge/Platforms-iOS%20%7C%20Android-lightgrey.svg)](#beta-programme)
 
 **Your private, on-device AI agent.**
 
-OpenMinis brings leading models — Claude, GPT, Gemini and more — into a native
+Jeff Lab brings leading models — Claude, GPT, Gemini and more — into a native
 mobile experience, and gives them a real computer to work with: a full Linux
 shell running on your device, browser automation, extensible skills, persistent
 memory, and deep system integration.
@@ -17,7 +17,7 @@ where a product's advantage lies. The best agent emerges from a tight feedback
 loop with the people who use it — their expectations and their reports are
 what converge on the product.**
 
-Official website: **[openminis.app](https://openminis.app)**
+Official website: **[jefflab.app](https://jefflab.app)**
 
 <a href="https://apps.apple.com/app/id6759188481">
   <img alt="Download on the App Store" height="48" src="assets/badge-appstore.svg" />
@@ -60,7 +60,7 @@ A few things people actually use it for:
 - **Share anything into a calendar event** — send a page or message to Minis via the
   iOS Share Sheet and it creates the event, time and place included.
 
-**→ [OpenMinis/AwesomeMinis](https://github.com/OpenMinis/AwesomeMinis)** — a curated,
+**→ [Jeff Lab/AwesomeMinis](https://github.com/OpenMinis/AwesomeMinis)** — a curated,
 community-contributed collection of use cases and workflows across health,
 productivity, research, finance and developer tooling.
 
@@ -78,7 +78,7 @@ for it: **skills built for Claude, Codex, OpenClaw or Hermes Agent generally run
 Minis as-is.** Skills that have been adapted to Minis' tools simply run better —
 they can reach the Linux shell, device integrations and native offloads directly.
 
-**→ [OpenMinis/MinisSkills](https://github.com/OpenMinis/MinisSkills)** — skills
+**→ [Jeff Lab/MinisSkills](https://github.com/OpenMinis/MinisSkills)** — skills
 adapted for Minis alongside ones built for it from scratch, covering TTS, search,
 media downloads, health analysis, cloud APIs and more.
 
@@ -128,7 +128,7 @@ The short version:
 
 ```sh
 git clone --recurse-submodules https://github.com/OpenMinis/OpenMinis.git
-cd OpenMinis
+cd Jeff Lab
 
 # iOS  — needs Go 1.25+ and Xcode's Metal Toolchain
 #        (xcodebuild -downloadComponent MetalToolchain)
@@ -166,7 +166,7 @@ scripts/          Rootfs preparation and developer tooling
 
 ## Acknowledgements
 
-OpenMinis stands on a great deal of open-source work. Our thanks to the
+Jeff Lab stands on a great deal of open-source work. Our thanks to the
 maintainers of these projects — the full inventory, with versions and license
 terms, is in [THIRD_PARTY_LICENSES.md](THIRD_PARTY_LICENSES.md).
 
@@ -200,7 +200,7 @@ Apple / Swift Server Workgroup packages (Apache-2.0).
 
 ## License
 
-OpenMinis is licensed under the **[GNU General Public License v3.0](LICENSE)**.
+Jeff Lab is licensed under the **[GNU General Public License v3.0](LICENSE)**.
 
 The app links GPL-licensed components — [iSH](https://github.com/OpenMinis/ish-arm64)
 (GPLv3) and [PRoot](https://github.com/OpenMinis/proot) (GPLv2) — so the combined
