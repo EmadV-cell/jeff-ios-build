@@ -565,7 +565,7 @@ class ChatViewModel(
                 }
             }
             if (missing.isNotEmpty()) {
-                return "Tool '$name' is missing required parameter(s): ${missing.joinToString(", ")}."
+                return "Tool '$name' is missing required parameter(s): ${missing.joinToString(", ")}. If writing a long report, either output Markdown + KaTeX directly in chat or split into smaller chunks."
             }
             return null
         }

@@ -1650,9 +1650,7 @@ private fun mediaBlockFrom(raw: String, alt: String, url: String): MdBlock {
     // Classify by the last path segment's extension. Decoding first means a
     // filename like `foo%23China.mp4` or `foo#China.mp4` still resolves to
     // `.mp4` instead of being swallowed by `substringBefore('#')`.
-    val lastSeg = url.substringAfterLast('/')
-    val decoded = runCatching { java.net.URLDecoder.decode(lastSeg, "UTF-8") }.getOrDefault(lastSeg)
-    val ext = decoded.substringAfterLast('.', "").lowercase()
+    val ext = ir.jefflab.app.ui.jeff.JeffMediaDiskCache.cleanExtension(url)
     return when (ext) {
         in nativeVideoExts -> MdBlock.Video(raw, alt, url)
         in nativeAudioExts -> MdBlock.Audio(raw, alt, url)
@@ -1716,9 +1714,7 @@ private fun splitParagraphOnInlineMedia(text: String): List<MdBlock> {
     // that we can render as a card. Plain image-extension matches stay inline.
     val hasMediaExt = matches.any { m ->
         val url = m.groupValues[2]
-        val lastSeg = url.substringAfterLast('/')
-        val decoded = runCatching { java.net.URLDecoder.decode(lastSeg, "UTF-8") }.getOrDefault(lastSeg)
-        val ext = decoded.substringAfterLast('.', "").lowercase()
+        val ext = ir.jefflab.app.ui.jeff.JeffMediaDiskCache.cleanExtension(url)
         ext in nativeVideoExts || ext in nativeAudioExts
     }
     if (!hasMediaExt) return listOf(MdBlock.Paragraph(text))
@@ -1727,9 +1723,7 @@ private fun splitParagraphOnInlineMedia(text: String): List<MdBlock> {
     var cursor = 0
     for (m in matches) {
         val url = m.groupValues[2]
-        val lastSeg = url.substringAfterLast('/')
-        val decoded = runCatching { java.net.URLDecoder.decode(lastSeg, "UTF-8") }.getOrDefault(lastSeg)
-        val ext = decoded.substringAfterLast('.', "").lowercase()
+        val ext = ir.jefflab.app.ui.jeff.JeffMediaDiskCache.cleanExtension(url)
         val isMedia = ext in nativeVideoExts || ext in nativeAudioExts
         if (!isMedia) continue
 
@@ -2864,10 +2858,21 @@ private fun RenderBlock(block: MdBlock) {
             // chat), the raw jeff:// URL goes to JeffLabImageFetcher — tell it
             // which chat this row belongs to, so it reads that session's dir
             // directly instead of guessing from global state.
-            val imageRequest = remember(file, block.url, sessionId) {
+            val isRemoteHttp = block.url.startsWith("http://", ignoreCase = true) || block.url.startsWith("https://", ignoreCase = true)
+            val cachedRemote by androidx.compose.runtime.produceState<java.io.File?>(
+                initialValue = if (isRemoteHttp) ir.jefflab.app.ui.jeff.JeffMediaDiskCache.cachedFile(context, block.url) else null,
+                block.url,
+            ) {
+                if (isRemoteHttp && value == null) {
+                    val f = ir.jefflab.app.ui.jeff.JeffMediaDiskCache.downloadAndCache(context, block.url)
+                    if (f != null && ir.jefflab.app.ui.jeff.JeffMediaDiskCache.looksLikeImage(f)) value = f
+                }
+            }
+            val effectiveData: Any = file ?: cachedRemote ?: block.url
+            val imageRequest = remember(effectiveData, block.url, sessionId) {
                 ImageRequest.Builder(context)
-                    .data(file ?: block.url)
-                    .apply { if (file == null && sessionId != null) setParameter(ir.jefflab.app.ui.JeffLabImageFetcher.SESSION_PARAM, sessionId) }
+                    .data(effectiveData)
+                    .apply { if (file == null && cachedRemote == null && sessionId != null) setParameter(ir.jefflab.app.ui.JeffLabImageFetcher.SESSION_PARAM, sessionId) }
                     .limitDisplaySize()
                     .build()
             }
@@ -2878,6 +2883,17 @@ private fun RenderBlock(block: MdBlock) {
                 contentScale = ContentScale.FillWidth,
             ) {
                 when (painter.state) {
+                    is AsyncImagePainter.State.Loading -> {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(200.dp)
+                                .background(MaterialTheme.colorScheme.surfaceContainerHigh),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            CircularProgressIndicator(modifier = Modifier.size(22.dp), strokeWidth = 2.dp)
+                        }
+                    }
                     is AsyncImagePainter.State.Error -> BrokenImagePlaceholder(alt = block.alt)
                     else -> SubcomposeAsyncImageContent()
                 }

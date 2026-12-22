@@ -252,6 +252,12 @@ object JeffErrorPresenter {
             "500" in lower || "502" in lower || "503" in lower || "504" in lower ||
                 "overloaded" in lower || "unavailable" in lower || "در دسترس نیست" in msg || "شلوغ" in msg ->
                 JeffErrorKind.SERVER to JeffI18n.t(context, "err_server")
+            "missing required" in lower || "file_write requires" in lower ->
+                JeffErrorKind.GENERIC to JeffI18n.pick(
+                    context,
+                    "Report draft was incomplete — tap Retry to continue cleanly.",
+                    "پیش‌نویس گزارش کامل دریافت نشد — برای ادامه روی تلاش مجدد بزنید.",
+                )
             else -> JeffErrorKind.GENERIC to JeffI18n.t(context, "err_generic")
         }
     }
@@ -528,3 +534,92 @@ internal fun localizeJeffSubPhrase(context: Context, raw: String?): String {
         out.replace(Regex("[\\u0600-\\u06FF]+"), "").replace(Regex("\\s+"), " ").trim()
     } else out
 }
+
+object JeffMediaDiskCache {
+    private val audioExts = setOf("mp3", "wav", "m4a", "aac", "ogg", "flac", "opus", "caf")
+    private val videoExts = setOf("mp4", "mov", "m4v", "avi", "mkv", "webm")
+
+    fun cleanExtension(raw: String): String {
+        val clean = raw.substringBefore('?').substringBefore('#')
+        val lastSeg = clean.substringAfterLast('/')
+        val decoded = runCatching { java.net.URLDecoder.decode(lastSeg, "UTF-8") }.getOrDefault(lastSeg)
+        return decoded.substringAfterLast('.', "").lowercase(Locale.ROOT)
+    }
+
+    fun isAudio(raw: String): Boolean = cleanExtension(raw) in audioExts
+    fun isVideo(raw: String): Boolean = cleanExtension(raw) in videoExts
+
+    private fun stableKey(raw: String): String {
+        val base = raw.substringBefore('?').substringBefore('#')
+        var h1 = -3750763034362895579L // 0xcbf29ce484222325
+        var h2 = -8925501342670791452L
+        for (b in base.toByteArray(Charsets.UTF_8)) {
+            val u = b.toLong() and 0xFFL
+            h1 = (h1 xor u) * 1099511628211L
+            h2 = (h2 xor (u * 31L)) * -7046029254386353131L
+        }
+        return "%016x%016x".format(h1, h2)
+    }
+
+    fun fileFor(context: Context, rawUrl: String): java.io.File {
+        val dir = java.io.File(context.filesDir, "jeff_media_cache").apply { mkdirs() }
+        val ext = cleanExtension(rawUrl).ifBlank { "bin" }
+        return java.io.File(dir, "${stableKey(rawUrl)}.$ext")
+    }
+
+    fun cachedFile(context: Context, rawUrl: String): java.io.File? {
+        val f = fileFor(context, rawUrl)
+        return if (f.exists() && f.length() > 0L) f else null
+    }
+
+    fun looksLikeImage(file: java.io.File): Boolean {
+        if (!file.exists() || file.length() < 12L) return false
+        val b = ByteArray(12)
+        val n = runCatching { file.inputStream().use { it.read(b) } }.getOrDefault(0)
+        if (n < 12) return false
+        val u0 = b[0].toInt() and 0xFF
+        val u1 = b[1].toInt() and 0xFF
+        val u2 = b[2].toInt() and 0xFF
+        val u3 = b[3].toInt() and 0xFF
+        if (u0 == 0x89 && u1 == 0x50 && u2 == 0x4E && u3 == 0x47) return true // PNG
+        if (u0 == 0xFF && u1 == 0xD8 && u2 == 0xFF) return true // JPEG
+        if (u0 == 0x47 && u1 == 0x49 && u2 == 0x46) return true // GIF
+        if (u0 == 0x52 && u1 == 0x49 && u2 == 0x46 && u3 == 0x46 && b[8] == 'W'.code.toByte() && b[9] == 'E'.code.toByte()) return true // WEBP
+        if (b[4] == 'f'.code.toByte() && b[5] == 't'.code.toByte() && b[6] == 'y'.code.toByte() && b[7] == 'p'.code.toByte()) return true // HEIC/AVIF
+        return false
+    }
+
+    suspend fun downloadAndCache(context: Context, rawUrl: String): java.io.File? =
+        kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+            cachedFile(context, rawUrl)?.let { return@withContext it }
+            val dst = fileFor(context, rawUrl)
+            val tmp = java.io.File(dst.parentFile, "${dst.name}.tmp")
+            repeat(2) { attempt ->
+                runCatching {
+                    val conn = (java.net.URL(rawUrl).openConnection() as java.net.HttpURLConnection).apply {
+                        connectTimeout = 20_000
+                        readTimeout = 60_000
+                        setRequestProperty("User-Agent", "JeffApp/4.0")
+                        instanceFollowRedirects = true
+                    }
+                    try {
+                        if (conn.responseCode in 200..299) {
+                            conn.inputStream.use { input ->
+                                tmp.outputStream().use { out -> input.copyTo(out) }
+                            }
+                            if (tmp.length() > 0L) {
+                                tmp.renameTo(dst)
+                                return@withContext dst
+                            }
+                        }
+                    } finally {
+                        conn.disconnect()
+                    }
+                }
+                runCatching { if (tmp.exists()) tmp.delete() }
+                if (attempt == 0) kotlinx.coroutines.delay(700L)
+            }
+            null
+        }
+}
+
