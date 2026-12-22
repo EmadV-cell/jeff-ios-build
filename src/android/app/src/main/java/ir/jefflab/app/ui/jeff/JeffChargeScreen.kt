@@ -757,6 +757,7 @@ private fun JeffUsageAnalyticsSection(
         return
     }
 
+    val context = androidx.compose.ui.platform.LocalContext.current
     // 3 Summary Metric Cards (percentage-only, no Toman spend leak)
     val totalMForTop = usageData.byModel.sumOf { it.usedToman }.coerceAtLeast(1L)
     val topSharePct = ((usageData.byModel.maxOfOrNull { it.usedToman } ?: 0L) * 100.0 / totalMForTop.toDouble()).toInt().coerceIn(0, 100)
