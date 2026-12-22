@@ -1137,7 +1137,8 @@ struct AIChatView: View {
                         Task { await ChatStore.shared.updateSessionModelId(sid, modelId: entry.model.id) }
                     } else {
                         Task {
-                            if let sid = await vm.ensureSessionReturningId() {
+                            let sid = await vm.ensureSessionReturningId()
+                            if !sid.isEmpty {
                                 let existing = configStore.binding(for: sid)
                                 let binding = SessionModelBinding(
                                     sessionId: sid,
