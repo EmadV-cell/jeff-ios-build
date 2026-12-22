@@ -276,7 +276,7 @@ extension AIChatViewModel {
             }
         }
         if !missing.isEmpty {
-            return "Tool '\(name)' is missing required parameter(s): \(missing.joined(separator: ", "))."
+            return "Tool '\(name)' is missing required parameter(s): \(missing.joined(separator: ", ")). If drafting a long research report, present the full Markdown + KaTeX report directly in chat or split into smaller sections."
         }
         return nil
     }

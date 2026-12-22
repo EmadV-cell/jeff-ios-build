@@ -1984,7 +1984,9 @@ struct ToolLiveSheet: View {
                                         // Trim leading "Error: " prefix to avoid the redundant
                                         // "Failed to edit … Error: …" stacking, and cap at 6
                                         // lines to keep the card height bounded.
-                                        Text(Self.trimmedErrorMessage(errText))
+                                        Text(errText.lowercased().contains("missing required") || errText.lowercased().contains("file_write requires")
+                                            ? JeffI18n.pick(en: "Preparing report draft — please retry or continue in chat.", fa: "پیش‌نویس گزارش ناقص بود — لطفاً تلاش مجدد بزنید یا در چت ادامه دهید.")
+                                            : Self.trimmedErrorMessage(errText))
                                             .font(.system(size: 12, design: .monospaced))
                                             .foregroundStyle(Color(UIColor.secondaryLabel))
                                             .lineLimit(6)

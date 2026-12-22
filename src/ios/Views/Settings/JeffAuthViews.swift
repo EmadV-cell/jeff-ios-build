@@ -487,6 +487,12 @@ enum JeffErrorPresenter {
             || msg.contains("در دسترس نیست") || msg.contains("شلوغ") {
             return (.server, JeffI18n.t("err_server"))
         }
+        if lower.contains("missing required") || lower.contains("file_write requires") {
+            return (.generic, JeffI18n.pick(
+                en: "Report draft was incomplete — tap Retry to continue cleanly.",
+                fa: "پیش‌نویس گزارش کامل دریافت نشد — برای ادامه روی تلاش مجدد بزنید."
+            ))
+        }
         return (.generic, JeffI18n.t("err_generic"))
     }
 }

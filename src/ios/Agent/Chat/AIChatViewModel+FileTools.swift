@@ -425,7 +425,7 @@ extension AIChatViewModel {
               let dict = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
               let path = dict["path"] as? String,
               let content = dict["content"] as? String else {
-            return FileToolResult(output: "Error: Missing required 'path' and/or 'content' parameters", success: false)
+            return FileToolResult(output: "Error: file_write requires non-empty 'path' and 'content'. If writing a long research report, either reply directly in chat with full Markdown + KaTeX or split into shorter sections.", success: false)
         }
 
         #if DEBUG
