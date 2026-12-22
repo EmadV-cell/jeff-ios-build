@@ -193,41 +193,12 @@ struct BridgedAssistantFooterV3: View {
 
     @ViewBuilder
     private func inlineError(_ error: String) -> some View {
-        HStack(alignment: .center, spacing: 8) {
-            HStack(spacing: 6) {
-                Image(systemName: "exclamationmark.triangle.fill")
-                    .font(.caption).foregroundStyle(.red)
-                SearchHighlightText(error, key: ChatSearchUnitKey(messageId: message.id, blockId: nil, field: .footerError))
-                    .font(.caption).foregroundStyle(.red).lineLimit(2)
-            }
-            .contentShape(Rectangle())
-            .contextMenu {
-                Button {
-                    UIPasteboard.general.string = error
-                } label: {
-                    Label(AppLocalized("Copy Error"), systemImage: "doc.on.doc")
-                }
-            }
-            Spacer()
-            if bridge.autoRetryAttempt > 0 {
-                Text("Retry in \(bridge.autoRetryCountdown)s (\(bridge.autoRetryAttempt)/\(AIChatViewModel.retryDelays.count))")
-                    .font(.caption.weight(.semibold)).foregroundStyle(.secondary)
-                    .padding(.horizontal, 12).padding(.vertical, 6)
-                    .background(Color.secondary.opacity(0.12)).clipShape(Capsule())
-            } else if let onRetry = bridge.onRetry {
-                Button(action: onRetry) {
-                    HStack(spacing: 4) {
-                        Image(systemName: "arrow.clockwise").font(.caption.weight(.semibold))
-                        Text(AppLocalized("Retry")).font(.caption.weight(.semibold))
-                    }
-                    .foregroundStyle(ChatColors.primaryText)
-                    .padding(.horizontal, 12).padding(.vertical, 6)
-                    .background(ChatColors.primaryText.opacity(0.15)).clipShape(Capsule())
-                }
-            }
-        }
-        .padding(10).frame(maxWidth: .infinity, alignment: .leading)
-        .background(Color.red.opacity(0.12)).clipShape(RoundedRectangle(cornerRadius: 10))
+        JeffInlineErrorCard(
+            rawError: error,
+            autoRetryAttempt: bridge.autoRetryAttempt,
+            autoRetryCountdown: bridge.autoRetryCountdown,
+            onRetry: bridge.onRetry
+        )
     }
 
     private var resumeBanner: some View {

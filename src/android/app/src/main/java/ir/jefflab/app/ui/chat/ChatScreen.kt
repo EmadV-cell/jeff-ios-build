@@ -2658,8 +2658,8 @@ fun ChatScreen(
         error?.let { msg ->
             val isCreditErr = ir.jefflab.app.ui.jeff.isInsufficientCreditError(msg)
             val snkRes = snackbarHostState.showSnackbar(
-                message = msg,
-                actionLabel = if (isCreditErr) context.getString(R.string.jeff_charge_pill_short) else null,
+                message = ir.jefflab.app.ui.jeff.JeffErrorPresenter.classify(context, msg).second,
+                actionLabel = if (isCreditErr) ir.jefflab.app.ui.jeff.JeffI18n.t(context, "upgrade") else null,
                 duration = if (isCreditErr) androidx.compose.material3.SnackbarDuration.Long else androidx.compose.material3.SnackbarDuration.Short,
             )
             if (snkRes == androidx.compose.material3.SnackbarResult.ActionPerformed) {
@@ -8149,63 +8149,14 @@ fun ChatScreen(
         fun entryById(entryId: String): ModelEntry? =
             config.modelEntries.firstOrNull { it.id == entryId }
 
-        ModelPickerSheet(
-            groups = emptyList(),
-            selectedGroupId = selectedGroupId,
-            activeEntryId = activeEntryId,
-            defaultPrimaryGroupId = config.defaultPrimaryGroupId,
-            config = config,
-            providerRepository = providerRepository,
-            onSelectGroup = { groupId ->
-                val group = availableGroups.firstOrNull { it.id == groupId }
-                val firstEntry = group?.memberEntryIds?.firstNotNullOfOrNull(::entryById)
-                val label = firstEntry?.model?.let(::nonTextLabelFor)
-                if (label != null) {
-                    pendingNonTextSelection = PendingNonTextSelection.Group(
-                        groupId = groupId,
-                        modelDisplayName = firstEntry.model.displayName,
-                        modalityLabel = label,
-                    )
-                } else {
-                    viewModel.selectGroup(groupId)
-                    showModelPicker = false
-                }
-            },
-            onSelectGroupEntry = { groupId, entryId ->
-                val entry = entryById(entryId)
-                val label = entry?.model?.let(::nonTextLabelFor)
-                if (entry != null && label != null) {
-                    pendingNonTextSelection = PendingNonTextSelection.GroupEntry(
-                        groupId = groupId,
-                        entryId = entryId,
-                        modelDisplayName = entry.model.displayName,
-                        modalityLabel = label,
-                    )
-                } else {
-                    viewModel.selectGroupEntry(groupId, entryId)
-                    showModelPicker = false
-                }
-            },
-            onSelectEntry = { entryId ->
-                val entry = entryById(entryId)
-                val label = entry?.model?.let(::nonTextLabelFor)
-                if (entry != null && label != null) {
-                    pendingNonTextSelection = PendingNonTextSelection.Entry(
-                        entryId = entryId,
-                        modelDisplayName = entry.model.displayName,
-                        modalityLabel = label,
-                    )
-                } else {
-                    viewModel.selectEntry(entryId)
-                    showModelPicker = false
-                }
+        ir.jefflab.app.ui.jeff.JeffModelPopupDialog(
+            currentModelId = activeEntryId ?: modelName,
+            entries = config.modelEntries.filter { !it.isHidden },
+            onSelect = { entry ->
+                viewModel.selectEntry(entry.id)
+                showModelPicker = false
             },
             onDismiss = { showModelPicker = false },
-            // [T-android-modelpicker-group-edit] Close the picker first, then
-            // navigate — pushing the management screen on top of an open bottom
-            // sheet leaves the sheet lingering behind it on back.
-            onEditGroups = null,
-            onEditProvider = null,
         )
 
         pendingNonTextSelection?.let { pending ->

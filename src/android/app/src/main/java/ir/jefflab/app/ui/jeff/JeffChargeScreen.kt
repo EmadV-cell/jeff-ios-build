@@ -90,16 +90,15 @@ import ir.jefflab.app.R
 import ir.jefflab.app.data.repository.ProviderRepository
 import ir.jefflab.app.jeff.JeffLabAuthManager
 import ir.jefflab.app.jeff.JeffPaymentInvoiceItem
-import ir.jefflab.app.jeff.JeffPricingPlan
-import ir.jefflab.app.jeff.JeffPricingQuote
 import ir.jefflab.app.jeff.JeffUsageChartData
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import java.text.NumberFormat
 import java.util.Locale
 import java.util.UUID
+import androidx.compose.material.icons.outlined.AutoAwesome
 
-private enum class ChargeTab { PLANS, CUSTOM, USAGE, HISTORY }
+private enum class ChargeTab { PLANS, USAGE, HISTORY }
 
 private fun formatNumLocalized(isFa: Boolean, value: Long): String {
     val nf = NumberFormat.getIntegerInstance(if (isFa) Locale("fa", "IR") else Locale.US)
@@ -138,23 +137,24 @@ fun JeffHomeCenterChargePill(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val context = LocalContext.current
     val auth by JeffLabAuthManager.state.collectAsState()
-    val w = auth.wallet
-    val isAdmin = auth.user?.role?.equals("admin", ignoreCase = true) == true
-    val needsTopUp = w != null && !isAdmin && !w.isPaidCustomer && w.balanceToman <= 0L
-
-    val bgColor = if (needsTopUp) Color(0xFFE6B85C) else MaterialTheme.colorScheme.surfaceContainerHigh
-    val fgColor = if (needsTopUp) Color(0xFF0D151C) else MaterialTheme.colorScheme.onSurface
-    val borderColor = if (needsTopUp) Color(0xFFFFD885) else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.65f)
+    val sub = auth.subscription
+    val isFa = JeffI18n.isPersian(context)
+    val label = if (sub != null && sub.enrolled && !sub.isFree && sub.planKey != "free") {
+        if (isFa) sub.titleFa.ifBlank { sub.planKey } else sub.titleEn.ifBlank { sub.planKey.replaceFirstChar { it.uppercase() } }
+    } else {
+        JeffI18n.t(context, "upgrade")
+    }
 
     Surface(
         onClick = onClick,
         shape = CircleShape,
-        color = bgColor,
-        border = BorderStroke(1.dp, borderColor),
+        color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.96f),
+        border = BorderStroke(1.dp, Color(0xFF38BDF8).copy(alpha = 0.4f)),
         modifier = modifier
-            .height(48.dp)
-            .shadow(6.dp, CircleShape, ambientColor = Color.Black.copy(alpha = 0.18f)),
+            .height(46.dp)
+            .shadow(8.dp, CircleShape, ambientColor = Color.Black.copy(alpha = 0.2f)),
     ) {
         Row(
             modifier = Modifier.padding(horizontal = 18.dp),
@@ -162,18 +162,17 @@ fun JeffHomeCenterChargePill(
             horizontalArrangement = Arrangement.spacedBy(7.dp),
         ) {
             Icon(
-                imageVector = Icons.Outlined.AccountBalanceWallet,
-                contentDescription = stringResource(R.string.jeff_charge_title),
-                tint = fgColor,
-                modifier = Modifier.size(18.dp),
+                imageVector = Icons.Outlined.AutoAwesome,
+                contentDescription = label,
+                tint = Color(0xFF38BDF8),
+                modifier = Modifier.size(16.dp),
             )
             Text(
-                text = stringResource(R.string.jeff_charge_pill_short),
-                color = fgColor,
+                text = label,
                 fontSize = 13.sp,
-                fontWeight = FontWeight.Bold,
+                fontWeight = FontWeight.SemiBold,
+                color = MaterialTheme.colorScheme.onSurface,
                 maxLines = 1,
-                softWrap = false,
             )
         }
     }
@@ -198,14 +197,7 @@ fun JeffChargeAccountScreen(
     var plansCatalog by remember { mutableStateOf<List<JeffSubPlan>>(emptyList()) }
     var plansLoading by remember { mutableStateOf(true) }
     var plansError by remember { mutableStateOf<String?>(null) }
-    var switchingBilling by remember { mutableStateOf(false) }
-    var quote by remember { mutableStateOf<JeffPricingQuote?>(null) }
-    var quoteLoading by remember { mutableStateOf(true) }
-    var quoteError by remember { mutableStateOf<String?>(null) }
 
-    var customInput by remember { mutableStateOf("") }
-    var selectedPresetUsd by remember { mutableStateOf<Double?>(15.0) }
-    var customInputTouched by remember { mutableStateOf(false) }
 
     var payingTarget by remember { mutableStateOf<String?>(null) }
     var actionError by remember { mutableStateOf<String?>(null) }
@@ -245,28 +237,6 @@ fun JeffChargeAccountScreen(
         }
     }
 
-    fun loadQuote(toman: Long? = null, usd: Double? = null, syncField: Boolean = false) {
-        scope.launch {
-            quoteLoading = true
-            quoteError = null
-            val res = JeffLabAuthManager.fetchPricingQuote(
-                context = context,
-                toman = toman,
-                usd = usd,
-                lang = apiLang,
-            )
-            res.onSuccess { q ->
-                quote = q
-                if (syncField || customInput.isBlank()) {
-                    customInput = q.subtotalToman.toString()
-                }
-            }.onFailure { e ->
-                quoteError = localizeJeffError(context, e.message)
-            }
-            quoteLoading = false
-        }
-    }
-
     fun loadUsage(rangeKey: String = usageRange) {
         scope.launch {
             usageLoading = true
@@ -295,37 +265,9 @@ fun JeffChargeAccountScreen(
         }
     }
 
-    fun launchPayment(planKey: String? = null, amountToman: Long? = null, targetTag: String) {
-        scope.launch {
-            actionError = null
-            payingTarget = targetTag
-            val idemKey = UUID.randomUUID().toString()
-            val res = JeffLabAuthManager.createAppPaymentOrder(
-                context = context,
-                planKey = planKey,
-                amountToman = amountToman,
-                idempotencyKey = idemKey,
-            )
-            payingTarget = null
-            res.onSuccess { order ->
-                runCatching {
-                    context.startActivity(
-                        Intent(Intent.ACTION_VIEW, Uri.parse(order.paymentUrl))
-                            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
-                    )
-                }.onFailure {
-                    actionError = context.getString(R.string.jeff_error_generic)
-                }
-            }.onFailure { e ->
-                actionError = localizeJeffError(context, e.message)
-            }
-        }
-    }
-
     LaunchedEffect(Unit) {
         loadPlansCatalog()
         scope.launch { JeffLabAuthManager.fetchSubscriptionStatus(context) }
-        loadQuote(usd = 15.0, syncField = true)
         loadHistory()
         if (JeffLabAuthManager.getPendingPaymentOrderId(context).isNotBlank()) {
             JeffLabAuthManager.verifyPendingPaymentAndSync(context)
@@ -360,7 +302,7 @@ fun JeffChargeAccountScreen(
     Scaffold(
         topBar = {
             TopAppBar(
-                title = { Text(stringResource(R.string.jeff_charge_title)) },
+                title = { Text(JeffI18n.t(context, "subscription")) },
                 navigationIcon = {
                     IconButton(onClick = onClose) {
                         Icon(
@@ -374,16 +316,13 @@ fun JeffChargeAccountScreen(
                         onClick = {
                             loadPlansCatalog()
                             scope.launch { JeffLabAuthManager.fetchSubscriptionStatus(context) }
-                            loadPlansCatalog()
-                            scope.launch { JeffLabAuthManager.fetchSubscriptionStatus(context) }
-                            loadQuote(usd = selectedPresetUsd ?: 15.0, syncField = false)
                             if (activeTab == ChargeTab.USAGE) loadUsage(usageRange)
                             loadHistory()
                             scope.launch {
                                 JeffLabAuthManager.syncAndProvision(context, providerRepository)
                             }
                         },
-                        enabled = !quoteLoading && !usageLoading,
+                        enabled = !plansLoading && !usageLoading,
                     ) {
                         Icon(
                             Icons.Outlined.Refresh,
@@ -402,51 +341,6 @@ fun JeffChargeAccountScreen(
                 .padding(horizontal = 16.dp, vertical = 12.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
-            // Current Wallet Summary Strip
-            auth.wallet?.let { w ->
-                Card(
-                    shape = RoundedCornerShape(16.dp),
-                    colors = CardDefaults.cardColors(
-                        containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
-                    ),
-                    modifier = Modifier.fillMaxWidth(),
-                ) {
-                    Column(
-                        modifier = Modifier.padding(14.dp),
-                        verticalArrangement = Arrangement.spacedBy(4.dp),
-                    ) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Text(
-                                text = formatJeffBalance(context, w),
-                                style = MaterialTheme.typography.titleLarge,
-                                fontWeight = FontWeight.Bold,
-                                color = MaterialTheme.colorScheme.primary,
-                            )
-                            Surface(
-                                shape = RoundedCornerShape(8.dp),
-                                color = MaterialTheme.colorScheme.primaryContainer,
-                            ) {
-                                Text(
-                                    text = stringResource(R.string.jeff_charge_validity_chip),
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = MaterialTheme.colorScheme.onPrimaryContainer,
-                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
-                                )
-                            }
-                        }
-                        Text(
-                            text = stringResource(R.string.jeff_charge_subtitle),
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
-                }
-            }
-
             // Live Payment Verification / Result Banner
             if (payUi.verifying) {
                 Surface(
@@ -520,11 +414,7 @@ fun JeffChargeAccountScreen(
                                 isOk -> if (res.orderId.uppercase().startsWith("JSUB-")) {
                                     if (isFa) "اشتراک ماهانه Jeff 4.0 شما با موفقیت فعال شد! کد پیگیری: ${res.refId ?: res.orderId}"
                                     else "Your Jeff 4.0 monthly subscription is now active! Ref ID: ${res.refId ?: res.orderId}"
-                                } else stringResource(
-                                    R.string.jeff_charge_verified_body,
-                                    formatNumLocalized(isFa, res.creditedToman),
-                                    res.refId ?: res.orderId,
-                                )
+                                } else JeffI18n.pick(context, "Subscription updated! Ref ID: ${res.refId ?: res.orderId}", "اشتراک شما با موفقیت بروزرسانی شد! کد پیگیری: ${res.refId ?: res.orderId}")
                                 isCancelled -> stringResource(R.string.jeff_charge_cancelled_body)
                                 isPending -> stringResource(R.string.jeff_charge_pending_body)
                                 else -> stringResource(R.string.jeff_charge_failed_body)
@@ -539,7 +429,6 @@ fun JeffChargeAccountScreen(
             SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
                 val tabs = listOf(
                     ChargeTab.PLANS to R.string.jeff_charge_tab_plans,
-                    ChargeTab.CUSTOM to R.string.jeff_charge_tab_custom,
                     ChargeTab.USAGE to R.string.jeff_charge_tab_usage,
                     ChargeTab.HISTORY to R.string.jeff_charge_tab_history,
                 )
@@ -557,10 +446,9 @@ fun JeffChargeAccountScreen(
                     ) {
                         Text(
                             text = when (tabItem) {
-                                ChargeTab.PLANS -> if (isFa) "اشتراک‌ها" else "Plans"
-                                ChargeTab.CUSTOM -> if (isFa) "کیف پول" else "PAYG"
-                                ChargeTab.USAGE -> if (isFa) "مصرف" else "Usage"
-                                ChargeTab.HISTORY -> if (isFa) "سوابق" else "History"
+                                ChargeTab.PLANS -> JeffI18n.t(context, "plans_tab")
+                                ChargeTab.USAGE -> JeffI18n.t(context, "usage_tab")
+                                ChargeTab.HISTORY -> JeffI18n.t(context, "history_tab")
                             },
                             fontSize = 12.sp,
                             maxLines = 1,
@@ -633,232 +521,13 @@ fun JeffChargeAccountScreen(
                     }
                 }
 
-                ChargeTab.CUSTOM -> {
-                    val q = quote
-                    OutlinedTextField(
-                        value = customInput,
-                        onValueChange = { raw ->
-                            val clean = toAsciiDigitsOnly(raw).take(10)
-                            customInput = clean
-                            selectedPresetUsd = null
-                            customInputTouched = true
-                            actionError = null
-                        },
-                        label = { Text(stringResource(R.string.jeff_charge_custom_label)) },
-                        singleLine = true,
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                        shape = RoundedCornerShape(12.dp),
-                        modifier = Modifier.fillMaxWidth(),
-                    )
-
-                    if (q != null) {
-                        Text(
-                            text = stringResource(
-                                R.string.jeff_charge_min_hint,
-                                formatNumLocalized(isFa, q.minToman),
-                            ),
-                            style = MaterialTheme.typography.labelMedium,
-                            color = MaterialTheme.colorScheme.primary,
-                        )
-
-                        val presetRows = listOf(
-                            listOf(
-                                Triple(3.0, q.presetMin3, R.string.jeff_charge_preset_min),
-                                Triple(5.0, q.presetStarter5, R.string.jeff_charge_preset_starter),
-                                Triple(15.0, q.presetPro15, R.string.jeff_charge_preset_pro),
-                            ),
-                            listOf(
-                                Triple(25.0, q.presetCustom25, R.string.jeff_charge_preset_special),
-                                Triple(35.0, q.presetSuper35, R.string.jeff_charge_preset_super),
-                                Triple(70.0, q.presetUltra70, R.string.jeff_charge_preset_ultra),
-                            ),
-                        )
-                        presetRows.forEach { rowItems ->
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            ) {
-                                rowItems.forEach { (usdVal, tomanVal, titleRes) ->
-                                    val isSel = selectedPresetUsd == usdVal
-                                    Surface(
-                                        onClick = {
-                                            selectedPresetUsd = usdVal
-                                            customInputTouched = false
-                                            if (tomanVal > 0L) customInput = tomanVal.toString()
-                                            loadQuote(usd = usdVal, syncField = true)
-                                        },
-                                        shape = RoundedCornerShape(10.dp),
-                                        color = if (isSel) {
-                                            MaterialTheme.colorScheme.primaryContainer
-                                        } else {
-                                            MaterialTheme.colorScheme.surfaceContainerLow
-                                        },
-                                        border = BorderStroke(
-                                            1.dp,
-                                            if (isSel) MaterialTheme.colorScheme.primary
-                                            else MaterialTheme.colorScheme.outlineVariant,
-                                        ),
-                                        modifier = Modifier.weight(1f),
-                                    ) {
-                                        Column(
-                                            modifier = Modifier.padding(vertical = 8.dp, horizontal = 6.dp),
-                                            horizontalAlignment = Alignment.CenterHorizontally,
-                                        ) {
-                                            Text(
-                                                text = formatNumLocalized(isFa, tomanVal),
-                                                style = MaterialTheme.typography.labelMedium,
-                                                fontWeight = FontWeight.Bold,
-                                                maxLines = 1,
-                                            )
-                                            Text(
-                                                text = stringResource(titleRes),
-                                                style = MaterialTheme.typography.labelSmall,
-                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                                maxLines = 1,
-                                            )
-                                        }
-                                    }
-                                }
-                            }
-                        }
-
-                        Card(
-                            shape = RoundedCornerShape(14.dp),
-                            colors = CardDefaults.cardColors(
-                                containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
-                            ),
-                            modifier = Modifier.fillMaxWidth(),
-                        ) {
-                            Column(
-                                modifier = Modifier.padding(14.dp),
-                                verticalArrangement = Arrangement.spacedBy(8.dp),
-                            ) {
-                                SummaryRow(
-                                    label = stringResource(R.string.jeff_charge_summary_base),
-                                    value = formatTomanLabel(isFa, q.subtotalToman),
-                                )
-                                SummaryRow(
-                                    label = stringResource(R.string.jeff_charge_summary_fee),
-                                    value = formatTomanLabel(isFa, q.taxToman),
-                                )
-                                SummaryRow(
-                                    label = stringResource(R.string.jeff_charge_summary_payable),
-                                    value = formatTomanLabel(isFa, q.payableToman),
-                                )
-                                HorizontalDivider()
-                                SummaryRow(
-                                    label = stringResource(R.string.jeff_charge_summary_credited),
-                                    value = "+${formatTomanLabel(isFa, q.creditedToman)}",
-                                    highlight = true,
-                                )
-                                if (q.unlockedTierName.isNotBlank()) {
-                                    Text(
-                                        text = q.unlockedTierName,
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    )
-                                }
-                            }
-                        }
-
-                        Button(
-                            onClick = {
-                                val entered = toAsciiDigitsOnly(customInput).toLongOrNull() ?: 0L
-                                if (entered < q.minToman) {
-                                    actionError = context.getString(
-                                        R.string.jeff_charge_err_below_min,
-                                        formatNumLocalized(isFa, q.minToman),
-                                    )
-                                } else {
-                                    launchPayment(
-                                        amountToman = entered,
-                                        targetTag = "custom",
-                                    )
-                                }
-                            },
-                            enabled = payingTarget == null && !quoteLoading,
-                            shape = RoundedCornerShape(12.dp),
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(50.dp),
-                        ) {
-                            if (payingTarget == "custom" || quoteLoading) {
-                                CircularProgressIndicator(
-                                    modifier = Modifier.size(20.dp),
-                                    strokeWidth = 2.dp,
-                                    color = MaterialTheme.colorScheme.onPrimary,
-                                )
-                            } else {
-                                Text(
-                                    text = stringResource(R.string.jeff_charge_pay_btn),
-                                    fontWeight = FontWeight.Bold,
-                                )
-                            }
-                        }
-
-                        if (q.capacities.isNotEmpty()) {
-                            Text(
-                                text = stringResource(R.string.jeff_charge_capacities_title),
-                                style = MaterialTheme.typography.titleSmall,
-                                fontWeight = FontWeight.SemiBold,
-                            )
-                            q.capacities.forEach { cap ->
-                                Card(
-                                    shape = RoundedCornerShape(12.dp),
-                                    colors = CardDefaults.cardColors(
-                                        containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
-                                    ),
-                                    modifier = Modifier.fillMaxWidth(),
-                                ) {
-                                    Column(
-                                        modifier = Modifier.padding(12.dp),
-                                        verticalArrangement = Arrangement.spacedBy(4.dp),
-                                    ) {
-                                        Row(
-                                            modifier = Modifier.fillMaxWidth(),
-                                            horizontalArrangement = Arrangement.SpaceBetween,
-                                            verticalAlignment = Alignment.CenterVertically,
-                                        ) {
-                                            Text(
-                                                text = cap.displayName,
-                                                style = MaterialTheme.typography.titleSmall,
-                                                fontWeight = FontWeight.Bold,
-                                                color = MaterialTheme.colorScheme.primary,
-                                            )
-                                            Text(
-                                                text = "≈ ${formatNumLocalized(isFa, cap.estimatedCount.toLong())} ${cap.shortUnit}",
-                                                style = MaterialTheme.typography.labelMedium,
-                                                fontWeight = FontWeight.SemiBold,
-                                            )
-                                        }
-                                        if (cap.description.isNotBlank()) {
-                                            Text(
-                                                text = cap.description,
-                                                style = MaterialTheme.typography.bodySmall,
-                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                            )
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-
                 ChargeTab.USAGE -> {
                     auth.subscription?.takeIf { it.enrolled && it.planKey != "admin" }?.let { sub ->
                         JeffSubscriptionUsageCard(
                             sub = sub,
                             isFa = isFa,
-                            switching = switchingBilling,
-                            onSwitchMode = { target ->
-                                scope.launch {
-                                    switchingBilling = true
-                                    JeffLabAuthManager.setBillingMode(context, target)
-                                        .onFailure { actionError = localizeJeffError(context, it.message) }
-                                    switchingBilling = false
-                                }
-                            },
+                            switching = false,
+                            onSwitchMode = {},
                         )
                     }
                     JeffUsageAnalyticsSection(
@@ -1367,132 +1036,6 @@ private fun UsageMetricCard(
 }
 
 @Composable
-private fun JeffPlanCard(
-    plan: JeffPricingPlan,
-    isFa: Boolean,
-    busy: Boolean,
-    enabled: Boolean,
-    onSelect: () -> Unit,
-) {
-    val titleRes = when (plan.planKey) {
-        "starter" -> R.string.jeff_charge_plan_starter
-        "pro" -> R.string.jeff_charge_plan_pro
-        "super" -> R.string.jeff_charge_plan_super
-        else -> R.string.jeff_charge_plan_ultra
-    }
-    Card(
-        shape = RoundedCornerShape(16.dp),
-        border = if (plan.isPopular) {
-            BorderStroke(1.8.dp, MaterialTheme.colorScheme.primary)
-        } else {
-            BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
-        },
-        colors = CardDefaults.cardColors(
-            containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
-        ),
-        modifier = Modifier.fillMaxWidth(),
-    ) {
-        Column(
-            modifier = Modifier.padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp),
-        ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Text(
-                    text = stringResource(titleRes),
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.Bold,
-                )
-                if (plan.isPopular) {
-                    Surface(
-                        shape = RoundedCornerShape(8.dp),
-                        color = MaterialTheme.colorScheme.primary,
-                    ) {
-                        Text(
-                            text = stringResource(R.string.jeff_charge_popular),
-                            style = MaterialTheme.typography.labelSmall,
-                            fontWeight = FontWeight.Bold,
-                            color = MaterialTheme.colorScheme.onPrimary,
-                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
-                        )
-                    }
-                }
-            }
-
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.Bottom,
-            ) {
-                Text(
-                    text = formatTomanLabel(isFa, plan.subtotalToman),
-                    style = MaterialTheme.typography.headlineSmall,
-                    fontWeight = FontWeight.ExtraBold,
-                    color = MaterialTheme.colorScheme.primary,
-                )
-                Text(
-                    text = stringResource(R.string.jeff_charge_concurrency_chip, plan.concurrency),
-                    style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
-
-            Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                Text(
-                    text = stringResource(
-                        R.string.jeff_charge_est_clear,
-                        formatNumLocalized(isFa, plan.clearMessages.toLong()),
-                    ),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-                Text(
-                    text = stringResource(
-                        R.string.jeff_charge_est_deep,
-                        formatNumLocalized(isFa, plan.deepTasks.toLong()),
-                    ),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-                Text(
-                    text = stringResource(
-                        R.string.jeff_charge_est_max,
-                        formatNumLocalized(isFa, plan.maxAnalyses.toLong()),
-                    ),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
-
-            Button(
-                onClick = onSelect,
-                enabled = enabled,
-                shape = RoundedCornerShape(12.dp),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(46.dp),
-            ) {
-                if (busy) {
-                    CircularProgressIndicator(
-                        modifier = Modifier.size(18.dp),
-                        strokeWidth = 2.dp,
-                        color = MaterialTheme.colorScheme.onPrimary,
-                    )
-                } else {
-                    Text(
-                        text = stringResource(R.string.jeff_charge_plan_btn),
-                        fontWeight = FontWeight.Bold,
-                    )
-                }
-            }
-        }
-    }
-}
-
-@Composable
 private fun SummaryRow(
     label: String,
     value: String,
@@ -1682,7 +1225,7 @@ private fun JeffSubPlanCard(
                 if (qLbl.isNotBlank()) add(if (isFa) "$qLbl در پنجره ${plan.windowHours} ساعته و هفتگی*" else "$qLbl every ${plan.windowHours}h & weekly*")
                 if (prevPlan == null) {
                     add(if (isFa) "مدل‌ها: ${plan.allowedPacks.joinToString("، ") { packShort(it) }}" else "Models: ${plan.allowedPacks.joinToString(", ") { packShort(it) }}")
-                    add(if (isFa) "در دسترس روی ویندوز، اوبونتو و اندروید" else "Available on Windows, Ubuntu & Android")
+                    add(JeffI18n.t(context, "available_platforms"))
                 } else {
                     val added = plan.allowedPacks.filter { it !in prevPlan.allowedPacks }
                     if (added.isNotEmpty()) add(if (isFa) "دسترسی به ${added.joinToString("، ") { "Jeff 4.0 ${packShort(it)}" }}" else "Unlocks ${added.joinToString(", ") { "Jeff 4.0 ${packShort(it)}" }}")
@@ -1710,8 +1253,8 @@ private fun JeffSubPlanCard(
 private fun JeffSubscriptionUsageCard(
     sub: JeffActiveSubscription,
     isFa: Boolean,
-    switching: Boolean,
-    onSwitchMode: (String) -> Unit,
+    switching: Boolean = false,
+    onSwitchMode: (String) -> Unit = {},
 ) {
     val context = LocalContext.current
     val pTitle = if (isFa) sub.titleFa.ifBlank { sub.planKey } else sub.titleEn.ifBlank { sub.planKey.replaceFirstChar { it.uppercase() } }
@@ -1735,22 +1278,6 @@ private fun JeffSubscriptionUsageCard(
                 }
                 Spacer(Modifier.weight(1f))
                 if (switching) CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
-            }
-
-            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                listOf("subscription" to (if (isFa) "اشتراک" else "Subscription"), "payg" to (if (isFa) "کیف پول ۳ ساله" else "3-Year Wallet")).forEach { (mk, lbl) ->
-                    val act = sub.billingMode == mk
-                    Surface(
-                        onClick = { if (!act && !switching) onSwitchMode(mk) },
-                        shape = RoundedCornerShape(9.dp),
-                        color = if (act) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceContainerHigh,
-                        modifier = Modifier.weight(1f),
-                    ) {
-                        Box(Modifier.padding(vertical = 7.dp), contentAlignment = Alignment.Center) {
-                            Text(lbl, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = if (act) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface)
-                        }
-                    }
-                }
             }
 
             @Composable

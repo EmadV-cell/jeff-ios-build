@@ -504,29 +504,7 @@ final class JeffLabAuthManager: ObservableObject {
             role: (userObj["role"] as? String) ?? ""
         )
 
-        var parsedWallet: JeffWalletInfo? = nil
-        if let w = data["wallet"] as? [String: Any] {
-            let toman: Int64
-            if let n = w["balance_toman"] as? NSNumber {
-                toman = n.int64Value
-            } else {
-                toman = 0
-            }
-            let usd = (w["balance_usd"] as? NSNumber)?.doubleValue ?? 0.0
-            let energy = min(100, max(0, (w["energy_percent"] as? NSNumber)?.intValue ?? 0))
-            let conc = max(1, (w["allowed_concurrency"] as? NSNumber)?.intValue ?? 1)
-            parsedWallet = JeffWalletInfo(
-                balanceUsd: usd,
-                balanceToman: toman,
-                balanceDisplay: (w["balance_display"] as? String) ?? "۰ تومان",
-                energyPercent: energy,
-                isPaidCustomer: (w["is_paid_customer"] as? Bool) ?? false,
-                apiAccessEnabled: (w["api_access_enabled"] as? Bool) ?? true,
-                allowedConcurrency: conc,
-                validityLabel: (w["validity_label"] as? String) ?? "",
-                expiresAtJalali: (w["expires_at_jalali"] as? String) ?? ""
-            )
-        }
+        let parsedWallet: JeffWalletInfo? = nil
 
         let bootstrapModels = parseBootstrapModels(data["available_models"] as? [[String: Any]])
         let liveModels = apiKey.isEmpty ? [] : await fetchLiveGatewayModels(baseUrl: apiBaseUrl, apiKey: apiKey)
@@ -615,7 +593,7 @@ final class JeffLabAuthManager: ObservableObject {
                 JeffRemoteModel(id: "jeff-4.0-ultra", name: "Jeff 4.0 Ultra", contextLength: 1_048_576, maxOutputTokens: 128_000),
             ]
         }
-        return order.compactMap { byId[$0] }
+        return order.compactMap { byId[$0] }.sorted { JeffModelMeta.rank(for: $0.id) < JeffModelMeta.rank(for: $1.id) }
     }
 
     private func provisionLockedJeffProvider(apiBaseUrl: String, apiKey: String, models: [JeffRemoteModel]) {
@@ -736,153 +714,6 @@ final class JeffLabAuthManager: ObservableObject {
             return nil
         }
         return url
-    }
-
-    func fetchPricingQuote(toman: Int64? = nil, usd: Double? = nil, lang: String = "en") async -> Result<JeffPricingQuote, JeffAuthError> {
-        let normLang = lang.lowercased().hasPrefix("fa") ? "fa" : "en"
-        var items: [URLQueryItem] = [
-            URLQueryItem(name: "lang", value: normLang),
-            URLQueryItem(name: "_t", value: "\(Int(Date().timeIntervalSince1970 * 1000))"),
-        ]
-        if let toman, toman > 0 {
-            items.insert(URLQueryItem(name: "toman", value: "\(toman)"), at: 0)
-        } else if let usd, usd > 0 {
-            items.insert(URLQueryItem(name: "usd", value: String(format: "%.2f", usd)), at: 0)
-        }
-        var comps = URLComponents(string: "\(JEFF_SITE_ORIGIN)/api/v1/pricing/quote")
-        comps?.queryItems = items
-        guard let url = comps?.url else {
-            return .failure(JeffAuthError(message: "Invalid quote URL"))
-        }
-        var req = URLRequest(url: url)
-        req.httpMethod = "GET"
-        req.setValue("application/json", forHTTPHeaderField: "Accept")
-        req.setValue("no-store", forHTTPHeaderField: "Cache-Control")
-        let tok = sessionToken
-        if !tok.isEmpty {
-            req.setValue("Bearer \(tok)", forHTTPHeaderField: "Authorization")
-        }
-        do {
-            let (data, resp) = try await session.data(for: req)
-            let code = (resp as? HTTPURLResponse)?.statusCode ?? 0
-            let obj = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] ?? [:]
-            guard (200...299).contains(code), (obj["ok"] as? Bool) == true else {
-                let detail = (obj["detail"] as? String) ?? "خطا در دریافت قیمت‌های زنده."
-                return .failure(JeffAuthError(message: detail))
-            }
-            let limits = obj["limits"] as? [String: Any] ?? [:]
-            let presets = obj["presets"] as? [String: Any] ?? [:]
-            let qObj = obj["quote"] as? [String: Any] ?? [:]
-            let capsObj = obj["capacities"] as? [String: Any] ?? [:]
-            let tierObj = capsObj["unlocked_tier"] as? [String: Any] ?? [:]
-
-            func int64Val(_ d: [String: Any], _ k: String, _ fb: Int64 = 0) -> Int64 {
-                (d[k] as? NSNumber)?.int64Value ?? fb
-            }
-            func intVal(_ d: [String: Any], _ k: String, _ fb: Int = 0) -> Int {
-                (d[k] as? NSNumber)?.intValue ?? fb
-            }
-
-            let rawPlans = obj["subscription_plans"] as? [[String: Any]] ?? []
-            let plans: [JeffPricingPlan] = rawPlans.map { p in
-                let est = p["estimates"] as? [String: Any] ?? [:]
-                return JeffPricingPlan(
-                    planKey: (p["plan_key"] as? String) ?? "",
-                    usd: intVal(p, "usd", 0),
-                    concurrency: intVal(p, "concurrency", 1),
-                    isPopular: (p["is_popular"] as? Bool) ?? false,
-                    validityLabel: (p["validity_label"] as? String) ?? "",
-                    subtotalToman: int64Val(p, "subtotal_toman", 0),
-                    taxToman: int64Val(p, "tax_toman", 0),
-                    payableToman: int64Val(p, "payable_toman", 0),
-                    clearMessages: intVal(est, "clear_messages", 0),
-                    deepTasks: intVal(est, "deep_tasks", 0),
-                    maxAnalyses: intVal(est, "max_analyses", 0)
-                )
-            }
-
-            let rawCaps = capsObj["models_list"] as? [[String: Any]] ?? []
-            let caps: [JeffModelCapacity] = rawCaps.map { m in
-                let mk = (m["model_key"] as? String) ?? ""
-                return JeffModelCapacity(
-                    modelKey: mk,
-                    displayName: (m["display_name"] as? String) ?? mk,
-                    badge: (m["badge"] as? String) ?? "",
-                    estimatedCount: intVal(m, "estimated_count", 0),
-                    shortUnit: (m["short_unit"] as? String) ?? "",
-                    description: (m["description"] as? String) ?? ""
-                )
-            }
-
-            let sub = int64Val(qObj, "subtotal_toman", int64Val(qObj, "input_toman", 0))
-            return .success(JeffPricingQuote(
-                minToman: int64Val(limits, "min_toman", 275_000),
-                maxToman: int64Val(limits, "max_toman", 500_000_000),
-                subtotalToman: sub,
-                creditedToman: int64Val(qObj, "credited_toman", sub),
-                taxToman: int64Val(qObj, "tax_toman", 0),
-                payableToman: int64Val(qObj, "payable_toman", sub),
-                validityLabel: (qObj["validity_label"] as? String) ?? "",
-                unlockedTierName: (tierObj["tier_name"] as? String) ?? "",
-                unlockedConcurrency: intVal(tierObj, "allowed_concurrency", 1),
-                presetMin3: int64Val(presets, "min_3_usd_toman", 0),
-                presetStarter5: int64Val(presets, "starter_5_usd_toman", 0),
-                presetPro15: int64Val(presets, "pro_15_usd_toman", 0),
-                presetCustom25: int64Val(presets, "custom_25_usd_toman", 0),
-                presetSuper35: int64Val(presets, "super_35_usd_toman", 0),
-                presetUltra70: int64Val(presets, "ultra_70_usd_toman", 0),
-                plans: plans,
-                capacities: caps
-            ))
-        } catch {
-            return .failure(JeffAuthError(message: classifyError(error).1))
-        }
-    }
-
-    func createAppPaymentOrder(planKey: String? = nil, amountToman: Int64? = nil, idempotencyKey: String = UUID().uuidString.lowercased()) async -> Result<JeffPaymentOrderResult, JeffAuthError> {
-        let tok = sessionToken
-        guard !tok.isEmpty else {
-            return .failure(JeffAuthError(message: "ابتدا وارد حساب کاربری شوید."))
-        }
-        var body: [String: Any] = [
-            "source": "app",
-            "return_origin": "ir.jefflab.app://payment/callback",
-            "idempotency_key": idempotencyKey,
-        ]
-        if let planKey, !planKey.isEmpty {
-            body["plan_key"] = planKey.lowercased()
-        } else if let amountToman, amountToman > 0 {
-            body["amount_toman"] = amountToman
-        } else {
-            return .failure(JeffAuthError(message: "مبلغ یا بسته معتبر انتخاب نشده است."))
-        }
-
-        do {
-            let req = try makeJSONRequest(path: "/api/v1/payment/create", method: "POST", body: body, bearer: tok)
-            let (data, resp) = try await session.data(for: req)
-            let code = (resp as? HTTPURLResponse)?.statusCode ?? 0
-            let obj = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] ?? [:]
-            let payUrlStr = (obj["payment_url"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-            let orderId = (obj["order_id"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-            guard (200...299).contains(code),
-                  (obj["ok"] as? Bool) == true,
-                  !orderId.isEmpty,
-                  let safeUrl = isSafeJeffPaymentURL(payUrlStr) else {
-                let detail = (obj["detail"] as? String) ?? "خطا در ایجاد صورت‌حساب بانکی."
-                return .failure(JeffAuthError(message: detail))
-            }
-            setPendingPaymentOrderId(orderId)
-            return .success(JeffPaymentOrderResult(
-                orderId: orderId,
-                paymentUrl: safeUrl,
-                subtotalToman: (obj["subtotal_toman"] as? NSNumber)?.int64Value ?? 0,
-                taxToman: (obj["tax_toman"] as? NSNumber)?.int64Value ?? 0,
-                amountToman: (obj["amount_toman"] as? NSNumber)?.int64Value ?? 0,
-                expiresAt: (obj["expires_at"] as? NSNumber)?.int64Value ?? 0
-            ))
-        } catch {
-            return .failure(JeffAuthError(message: classifyError(error).1))
-        }
     }
 
     func checkPaymentStatus(orderId: String) async -> Result<JeffPaymentStatusResult, JeffAuthError> {
@@ -1244,30 +1075,6 @@ final class JeffLabAuthManager: ObservableObject {
         }
     }
 
-    func setBillingMode(_ mode: String) async -> Result<String, JeffAuthError> {
-        let tok = sessionToken
-        guard !tok.isEmpty else {
-            return .failure(JeffAuthError(message: "ابتدا وارد حساب کاربری شوید."))
-        }
-        let target = mode.lowercased() == "payg" ? "payg" : "subscription"
-        do {
-            let req = try makeJSONRequest(path: "/api/v1/subscription/billing-mode", method: "POST", body: ["billing_mode": target], bearer: tok)
-            let (data, resp) = try await session.data(for: req)
-            let code = (resp as? HTTPURLResponse)?.statusCode ?? 0
-            let obj = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] ?? [:]
-            guard (200...299).contains(code), (obj["ok"] as? Bool) == true else {
-                return .failure(JeffAuthError(message: (obj["detail"] as? String) ?? "Unable to switch billing mode."))
-            }
-            if var cur = self.subscription {
-                cur.billingMode = target
-                self.subscription = cur
-            }
-            return .success(target)
-        } catch {
-            return .failure(JeffAuthError(message: classifyError(error).1))
-        }
-    }
-
     // ─── 7. Logout ────────────────────────────────────────────────────────────
     func logout() async {
         let token = sessionToken
@@ -1278,51 +1085,6 @@ final class JeffLabAuthManager: ObservableObject {
         }
         clearLocalSessionAndProviders()
     }
-}
-
-struct JeffPricingPlan: Identifiable, Equatable {
-    var id: String { planKey }
-    let planKey: String
-    let usd: Int
-    let concurrency: Int
-    let isPopular: Bool
-    let validityLabel: String
-    let subtotalToman: Int64
-    let taxToman: Int64
-    let payableToman: Int64
-    let clearMessages: Int
-    let deepTasks: Int
-    let maxAnalyses: Int
-}
-
-struct JeffModelCapacity: Identifiable, Equatable {
-    var id: String { modelKey }
-    let modelKey: String
-    let displayName: String
-    let badge: String
-    let estimatedCount: Int
-    let shortUnit: String
-    let description: String
-}
-
-struct JeffPricingQuote: Equatable {
-    let minToman: Int64
-    let maxToman: Int64
-    let subtotalToman: Int64
-    let creditedToman: Int64
-    let taxToman: Int64
-    let payableToman: Int64
-    let validityLabel: String
-    let unlockedTierName: String
-    let unlockedConcurrency: Int
-    let presetMin3: Int64
-    let presetStarter5: Int64
-    let presetPro15: Int64
-    let presetCustom25: Int64
-    let presetSuper35: Int64
-    let presetUltra70: Int64
-    let plans: [JeffPricingPlan]
-    let capacities: [JeffModelCapacity]
 }
 
 struct JeffPaymentOrderResult {
@@ -1511,12 +1273,12 @@ final class JeffModeManager: ObservableObject {
         if mk.contains("max") {
             if isDo {
                 return isFa ? [
-                    ("کدنویسی و تست", "یک اسکریپت پایتون کامل برای پردازش داده بنویس و در ترمینال اجرا کن.", "terminal"),
+                    ("کدنویسی و تست", "یک اسکریپت پایتون کامل برای پردازش داده بنویس و در ترمینال اجرا کن.", "sparkles"),
                     ("بررسی PDF حجیم", "سند PDF داخل پوشه را بخوان و نکات کلیدی را فهرست کن.", "doc.richtext"),
                     ("رفع خطای پروژه", "لاگ خطاهای فعلی را پیدا کن، دلیل ریشه‌ای را بگو و اصلاحش کن.", "wrench.and.screwdriver"),
                     ("تولید داکیومنت", "برای فایل‌های موجود مستندات Markdown تمیز و خوانا تولید کن.", "book"),
                 ] : [
-                    ("Code & run tests", "Write a Python data pipeline script in the workspace and run it.", "terminal"),
+                    ("Code & run tests", "Write a Python data pipeline script in the workspace and run it.", "sparkles"),
                     ("Analyze long PDF", "Read the PDF in attachments and extract every key finding and number.", "doc.richtext"),
                     ("Debug workspace", "Find the root cause of errors in the project files and fix them.", "wrench.and.screwdriver"),
                     ("Generate docs", "Create clean Markdown documentation summarizing the current workspace.", "book"),
@@ -1537,12 +1299,12 @@ final class JeffModeManager: ObservableObject {
         if mk.contains("thund") {
             if isDo {
                 return isFa ? [
-                    ("اجرای دستور لینوکس", "وضعیت فایل‌ها و فضای پوشه workspace را بررسی و گزارش بده.", "terminal"),
+                    ("اجرای دستور لینوکس", "وضعیت فایل‌ها و فضای پوشه workspace را بررسی و گزارش بده.", "sparkles"),
                     ("جستجو و خلاصه وب", "آخرین روش‌های بهینه‌سازی سرعت وب را پیدا و جمع‌بندی کن.", "magnifyingglass"),
                     ("تبدیل و مرتب‌سازی", "فایل‌های CSV داخل پوشه را تمیز و نمودار خلاصه بساز.", "tablecells"),
                     ("ویرایش سریع فایل", "یک صفحه HTML واکنش‌گرا و تمیز بساز و پیش‌نمایش بده.", "doc.badge.gearshape"),
                 ] : [
-                    ("Run Linux task", "Inspect workspace files, disk layout, and report a quick status.", "terminal"),
+                    ("Run Linux task", "Inspect workspace files, disk layout, and report a quick status.", "sparkles"),
                     ("Search & summarize", "Look up best practices for mobile API caching and summarize.", "magnifyingglass"),
                     ("Clean CSV data", "Parse a CSV in workspace and generate a clean summary report.", "tablecells"),
                     ("Build quick UI", "Create a clean responsive HTML landing card and preview it.", "doc.badge.gearshape"),
@@ -1564,12 +1326,12 @@ final class JeffModeManager: ObservableObject {
         if isDo {
             return isFa ? [
                 ("مدیریت فایل‌ها", "لیست فایل‌های فضای کاری را مرتب کن و پوشه‌بندی تمیز بساز.", "folder"),
-                ("اسکریپت سریع", "یک اسکریپت کوتاه شل برای تغییر نام دسته‌ای فایل‌ها بنویس و اجرا کن.", "terminal"),
+                ("اسکریپت سریع", "یک اسکریپت کوتاه شل برای تغییر نام دسته‌ای فایل‌ها بنویس و اجرا کن.", "sparkles"),
                 ("خلاصه سریع وب", "محتوای یک لینک را بخوان و ۳ نکته اصلی‌اش را بنویس.", "link"),
                 ("یادداشت ساختاریافته", "متن نامرتب را به یک فایل Markdown منظم تبدیل کن.", "note.text"),
             ] : [
                 ("Organize files", "List workspace files and organize them into clean folders.", "folder"),
-                ("Quick shell script", "Write and run a quick script to batch-rename files cleanly.", "terminal"),
+                ("Quick shell script", "Write and run a quick script to batch-rename files cleanly.", "sparkles"),
                 ("Quick web digest", "Fetch a page and extract the top 3 key points.", "link"),
                 ("Clean notes", "Convert rough notes into a tidy Markdown file in workspace.", "note.text"),
             ]

@@ -279,6 +279,9 @@ import ir.jefflab.app.ui.components.DecorativeSpinner
 import ir.jefflab.app.ui.components.rememberDecorativeTick
 import ir.jefflab.app.ui.components.decorativePhase
 import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.material.icons.outlined.AutoAwesome
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.unit.LayoutDirection
 
 @Composable
 internal fun AssistantHeader() {
@@ -596,106 +599,93 @@ internal fun BoundsTrackedBlock(
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 internal fun InlineErrorBanner(error: String, onRetry: (() -> Unit)? = null) {
+    val context = LocalContext.current
     val clipboard = LocalClipboardManager.current
-    val jeffAuth by ir.jefflab.app.jeff.JeffLabAuthManager.state.collectAsState()
-    val w = jeffAuth.wallet
-    val isAdmin = jeffAuth.user?.role?.equals("admin", ignoreCase = true) == true
-    val walletEmpty = w != null && !isAdmin && !w.isPaidCustomer && w.balanceToman <= 0L
-    val showChargeAction = ir.jefflab.app.ui.jeff.isInsufficientCreditError(error) || walletEmpty
-    var showChargeDialog by remember { mutableStateOf(false) }
+    val (kind, cleanMsg) = ir.jefflab.app.ui.jeff.JeffErrorPresenter.classify(context, error)
+    val isLimit = kind == ir.jefflab.app.ui.jeff.JeffErrorKind.PLAN_LIMIT
+    val accent = if (isLimit) Color(0xFFF5B85D) else Color(0xFFFF453A)
+    var showSubDialog by remember { mutableStateOf(false) }
 
-    if (showChargeDialog) {
+    if (showSubDialog) {
         androidx.compose.ui.window.Dialog(
-            onDismissRequest = { showChargeDialog = false },
+            onDismissRequest = { showSubDialog = false },
             properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false),
         ) {
-            ir.jefflab.app.ui.jeff.JeffChargeAccountScreen(
-                onClose = { showChargeDialog = false },
-            )
+            ir.jefflab.app.ui.jeff.JeffChargeAccountScreen(onClose = { showSubDialog = false })
         }
     }
 
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(top = 4.dp)
-            .clip(RoundedCornerShape(12.dp))
-            .background(Color(0xFFFF3B30).copy(alpha = 0.12f))
-            .combinedClickable(
-                onClick = {},
-                onLongClick = {
-                    clipboard.setText(androidx.compose.ui.text.AnnotatedString(error))
-                },
-            )
-            .padding(horizontal = 10.dp, vertical = 8.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp),
-    ) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
+    val dir = if (ir.jefflab.app.ui.jeff.JeffI18n.isRTL(context)) LayoutDirection.Rtl else LayoutDirection.Ltr
+    CompositionLocalProvider(LocalLayoutDirection provides dir) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(top = 6.dp)
+                .clip(RoundedCornerShape(14.dp))
+                .background(accent.copy(alpha = 0.11f))
+                .border(1.dp, accent.copy(alpha = 0.28f), RoundedCornerShape(14.dp))
+                .combinedClickable(
+                    onClick = {},
+                    onLongClick = { clipboard.setText(androidx.compose.ui.text.AnnotatedString(error)) },
+                )
+                .padding(horizontal = 12.dp, vertical = 10.dp),
+            verticalArrangement = Arrangement.spacedBy(9.dp),
         ) {
-            Icon(
-                imageVector = Icons.Default.Error,
-                contentDescription = null,
-                tint = Color(0xFFFF3B30),
-                modifier = Modifier.size(14.dp),
-            )
-            Spacer(modifier = Modifier.width(8.dp))
-            Text(
-                // [T-in-chat-search] matches painted in place
-                text = ir.jefflab.app.ui.chat.search.rememberChatSearchHighlighted(error, ir.jefflab.app.ui.chat.search.ChatSearchUnits.ERROR),
-                color = Color(0xFFFF3B30),
-                fontSize = 12.sp,
-                lineHeight = 16.sp,
-                maxLines = 4,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.weight(1f),
-            )
-            if (onRetry != null) {
-                Spacer(modifier = Modifier.width(8.dp))
-                Row(
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(50))
-                        .background(Color(0xFFFF3B30).copy(alpha = 0.15f))
-                        .clickable(onClick = onRetry)
-                        .padding(horizontal = 10.dp, vertical = 3.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Icon(
-                        imageVector = Icons.Default.Refresh,
-                        contentDescription = null,
-                        tint = Color(0xFFFF3B30),
-                        modifier = Modifier.size(10.dp),
-                    )
-                    Spacer(modifier = Modifier.width(4.dp))
-                    Text(stringResource(R.string.chat_longpress_retry), color = Color(0xFFFF3B30), fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
-                }
-            }
-        }
-        if (showChargeAction) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(10.dp))
-                    .background(Color(0xFFE6B85C))
-                    .clickable { showChargeDialog = true }
-                    .padding(horizontal = 12.dp, vertical = 8.dp),
-                horizontalArrangement = Arrangement.Center,
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
+            Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.Top) {
                 Icon(
-                    imageVector = Icons.Outlined.AccountBalanceWallet,
+                    imageVector = if (isLimit) Icons.Outlined.AutoAwesome else Icons.Default.Error,
                     contentDescription = null,
-                    tint = Color(0xFF0D151C),
-                    modifier = Modifier.size(16.dp),
+                    tint = accent,
+                    modifier = Modifier.size(16.dp).padding(top = 1.dp),
                 )
-                Spacer(modifier = Modifier.width(6.dp))
+                Spacer(modifier = Modifier.width(8.dp))
                 Text(
-                    text = stringResource(R.string.jeff_charge_title),
-                    color = Color(0xFF0D151C),
-                    fontSize = 12.sp,
-                    fontWeight = FontWeight.Bold,
+                    text = cleanMsg,
+                    color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.92f),
+                    fontSize = 12.5.sp,
+                    lineHeight = 18.sp,
+                    modifier = Modifier.weight(1f),
                 )
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                if (isLimit) {
+                    Row(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(50))
+                            .background(accent)
+                            .clickable { showSubDialog = true }
+                            .padding(horizontal = 14.dp, vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Icon(Icons.Default.ArrowUpward, contentDescription = null, tint = Color(0xFF0B121A), modifier = Modifier.size(13.dp))
+                        Spacer(modifier = Modifier.width(5.dp))
+                        Text(
+                            text = ir.jefflab.app.ui.jeff.JeffI18n.t(context, "upgrade"),
+                            color = Color(0xFF0B121A),
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Bold,
+                        )
+                    }
+                }
+                if (onRetry != null) {
+                    Row(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(50))
+                            .background(MaterialTheme.colorScheme.onSurface.copy(alpha = 0.12f))
+                            .clickable(onClick = onRetry)
+                            .padding(horizontal = 12.dp, vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Icon(Icons.Default.Refresh, contentDescription = null, tint = MaterialTheme.colorScheme.onSurface, modifier = Modifier.size(12.dp))
+                        Spacer(modifier = Modifier.width(5.dp))
+                        Text(
+                            text = ir.jefflab.app.ui.jeff.JeffI18n.t(context, "retry"),
+                            color = MaterialTheme.colorScheme.onSurface,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.SemiBold,
+                        )
+                    }
+                }
             }
         }
     }
@@ -1101,311 +1091,48 @@ internal fun shouldAutoCollapseThinking(isStreaming: Boolean, userIntent: Boolea
 
 @Composable
 internal fun ThinkingBlock(block: AssistantBlock, isStreaming: Boolean, isLast: Boolean = true) {
-    // Per-block expand state, keyed by block.id so the user's manual toggle on
-    // an earlier (finished) thinking block survives recomposition while a
-    // later block is still streaming. The previous LaunchedEffect snapped
-    // every non-last block back to collapsed on each `isLast` flip, which
-    // fought the user's tap and produced a flicker that read as "tapping the
-    // earlier block shows the streaming block's content."
-    // [T-thinking-auto-expand-toggle] The initial auto-expand of a new
-    // streaming block is gated on the Appearance setting (default ON =
-    // historical behavior). When the user turned it off, a new streaming block
-    // starts collapsed; a manual header tap still expands it (recording the
-    // user's intent below, so nothing fights them). Read once at mount —
-    // mirrors iOS ThinkingBlockView,
-    // where the same UserDefaults gate sits at the one-shot auto-expand site.
     val context = LocalContext.current
-    val autoExpandThinking = remember { autoExpandThinkingEnabled(context) }
-    var expanded by remember(block.id) { mutableStateOf(autoExpandThinking && isLast && isStreaming) }
-    // [T-android-thinking-collapse-latch] What the user last chose, or null if
-    // they have not touched THIS block. Deliberately tri-state rather than the
-    // old `userTouched: Boolean`.
-    //
-    // The bug that flag caused: the block auto-expands while streaming, the
-    // user taps once to collapse it and again to re-open and keep reading —
-    // and `userTouched` is now latched true forever, so the stream-end
-    // auto-collapse below never fires and the block stays open for the rest of
-    // the conversation. Reported as "thinking blocks don't collapse again once
-    // you've expanded them".
-    //
-    // "Never fight the user" is still the rule; the flag simply could not tell
-    // WHICH way the user had pushed. A user who collapsed a block means "keep
-    // it shut" and auto-collapse must not reopen it (it never would) — but a
-    // user who EXPANDED it was asking to read it *while it streamed*, which is
-    // the same thing the auto-expand does, and there is nothing to defend once
-    // the stream ends. So only an explicit collapse suppresses the auto-
-    // collapse; an explicit expand lets it run.
-    var userIntent by remember(block.id) { mutableStateOf<Boolean?>(null) }
-    // [T-thinking-autoexpand-toggle-longpress] Long-press the header for an
-    // "Expand Thinking While Streaming" toggle (port of iOS b556ea8f8).
-    var showThinkingMenu by remember { mutableStateOf(false) }
-    LaunchedEffect(block.id, isStreaming) {
-        // One-shot auto-collapse when streaming for this block ends.
-        if (shouldAutoCollapseThinking(isStreaming, userIntent)) expanded = false
+    val mode by ir.jefflab.app.jeff.JeffModeManager.mode.collectAsState()
+    val isDo = mode == ir.jefflab.app.jeff.JeffChatMode.DO
+    val activeStream = isStreaming && block.toolStatus != ToolBlockStatus.SUCCESS
+    val stages = ir.jefflab.app.ui.jeff.JeffI18n.thinkingStages(context, isDo)
+    var stageIdx by remember(block.id, isDo) { mutableIntStateOf(0) }
+    LaunchedEffect(block.id, activeStream, isDo) {
+        if (!activeStream) return@LaunchedEffect
+        stageIdx = 0
+        while (true) {
+            kotlinx.coroutines.delay(2600L)
+            stageIdx = (stageIdx + 1) % stages.size.coerceAtLeast(1)
+        }
     }
-    val thinkingBlue = Color(0xFF007AFF)
-    val charCount = block.content.length
-    val charLabel = when {
-        charCount >= 1000 -> "${charCount / 1000}K"
-        else -> "$charCount"
-    }
-    // [T-thinking-render-perf-android] Compose `Text` measures/lays out the
-    // ENTIRE string even when only ~300dp is visible, so a 200k-char thinking
-    // block froze the UI (and a per-token recomposition re-measured all 200k
-    // each tick). Two tiers guard this:
-    //  • > HARD_CAP: the inline scroller can't render it at all — show a
-    //    "View full content" entry that opens the chunked full-thinking
-    //    viewer ([#467] ThinkingFullDialog; it replaced a TextView dialog).
-    //  • otherwise: render only the last WINDOW chars (tail) — capping layout
-    //    cost to O(WINDOW) regardless of total length.
-    val thinkingWindowSize = 8000
-    val thinkingHardCap = 100_000
-    val overHardCap = charCount > thinkingHardCap
-    // [#467] The full-thinking viewer opens only once the block has stopped
-    // streaming: while tokens arrive the text keeps changing and chunking it
-    // on every one would cost what the tail window saves.
-    val canOpenFull = !isStreaming
-    var showFullContent by remember(block.id) { mutableStateOf(false) }
+    val tint = if (isDo) Color(0xFF38BDF8) else Color(0xFF0A84FF)
+    val label = if (activeStream) stages[stageIdx % stages.size.coerceAtLeast(1)]
+    else ir.jefflab.app.ui.jeff.JeffI18n.t(context, if (isDo) "thinking_done_do" else "thinking_done_chat")
 
-    Column(
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
         modifier = Modifier
-            .fillMaxWidth()
-            .padding(vertical = 4.dp)
-            .background(thinkingBlue.copy(alpha = 0.06f), RoundedCornerShape(12.dp))
-            .border(0.5.dp, thinkingBlue.copy(alpha = 0.15f), RoundedCornerShape(12.dp))
-            .clip(RoundedCornerShape(12.dp))
-            .padding(horizontal = 12.dp, vertical = 8.dp),
+            .padding(vertical = 3.dp)
+            .background(tint.copy(alpha = if (activeStream) 0.09f else 0.05f), RoundedCornerShape(50))
+            .border(0.7.dp, tint.copy(alpha = if (activeStream) 0.24f else 0.12f), RoundedCornerShape(50))
+            .padding(horizontal = 12.dp, vertical = 7.dp),
     ) {
-        Box {
-            DropdownMenu(expanded = showThinkingMenu, onDismissRequest = { showThinkingMenu = false }) {
-                val on = autoExpandThinkingEnabled(context)
-                DropdownMenuItem(
-                    text = { Text(stringResource(R.string.appearance_auto_expand_thinking_title)) },
-                    trailingIcon = { if (on) Icon(Icons.Default.Check, contentDescription = null) },
-                    onClick = {
-                        showThinkingMenu = false
-                        getAppearancePrefs(context).edit().putBoolean(KEY_AUTO_EXPAND_THINKING, !on).apply()
-                        // Applied to the block that is streaming right now so
-                        // the change is visible; a block the user already
-                        // opened or closed by hand is left as it is, the rule
-                        // the auto-expand / auto-collapse follow. Finished
-                        // blocks are untouched.
-                        if (isStreaming && isLast && userIntent == null && !overHardCap) expanded = !on
-                    },
-                )
-            }
-        }
-        // Header row — only the header reacts to taps. Mirrors iOS, where
-        // .onTapGesture is on the header HStack, not the whole VStack. With
-        // clickable on the outer Column, a release after dragging in the
-        // inner scroller registered as a tap and toggled `expanded`.
-        // [ISS-017] No ripple on this expand header; see expandToggleClickable.
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            modifier = Modifier
-                .fillMaxWidth()
-                .expandToggleClickable(onLongClick = { showThinkingMenu = true }) {
-                    // [T-android-thinking-collapse-latch] Record the direction,
-                    // not merely that a tap happened. `overHardCap` opens the
-                    // native viewer instead of toggling, so it expresses no
-                    // expand/collapse intent and must not touch this.
-                    if (!overHardCap) userIntent = !expanded
-                    // [T-thinking-render-perf-android] Over the hard cap the
-                    // inline scroller is bypassed entirely; tapping the header
-                    // opens the native full-content viewer instead of toggling
-                    // the (never-shown) inline expansion.
-                    if (overHardCap) {
-                        if (canOpenFull) showFullContent = true
-                    } else {
-                        expanded = !expanded
-                    }
-                },
-        ) {
-            if (isStreaming && block.toolStatus != ToolBlockStatus.SUCCESS) {
-                // iOS: ProgressView().controlSize(.mini) while streaming
-                // [T-android-decorative-anim-perf] See DecorativeAnimation.kt.
-                DecorativeSpinner(
-                    color = thinkingBlue,
-                    modifier = Modifier.size(13.dp),
-                    strokeWidth = 1.5.dp,
-                )
-                Spacer(modifier = Modifier.width(6.dp))
-            } else {
-                Icon(
-                    imageVector = Icons.Default.Psychology,
-                    contentDescription = null,
-                    tint = thinkingBlue,
-                    modifier = Modifier.size(14.dp),
-                )
-                Spacer(modifier = Modifier.width(6.dp))
-            }
-            Text(
-                text = stringResource(R.string.chat_thinking_block_title),
-                fontSize = 13.sp,
-                fontWeight = FontWeight.SemiBold,
-                color = thinkingBlue,
-            )
-            Spacer(modifier = Modifier.weight(1f))
-            if (charCount > 0) {
-                Text(
-                    text = charLabel,
-                    fontSize = 11.sp,
-                    fontWeight = FontWeight.Medium,
-                    fontFamily = FontFamily.Monospace,
-                    color = thinkingBlue.copy(alpha = 0.6f),
-                )
-                Spacer(modifier = Modifier.width(4.dp))
-            }
-            if (overHardCap) {
-                // [T-thinking-render-perf-android] No expand/collapse chevron —
-                // the content is too large for the inline Compose scroller.
-                // Offer the full-content viewer instead, once streaming ends.
-                if (canOpenFull) Text(
-                    text = stringResource(R.string.thinking_view_full),
-                    fontSize = 11.sp,
-                    fontWeight = FontWeight.Medium,
-                    color = thinkingBlue,
-                )
-            } else {
-                Icon(
-                    imageVector = if (expanded) Icons.Default.KeyboardArrowUp else Icons.Default.KeyboardArrowDown,
-                    contentDescription = if (expanded) "Collapse" else "Expand",
-                    tint = thinkingBlue.copy(alpha = 0.5f),
-                    modifier = Modifier.size(14.dp),
-                )
-            }
-        }
-
-        // Expanded content. Mirrors iOS ThinkingBlockView (AssistantBlockView.swift:648):
-        // an inner scroller capped at 300dp, auto-follow to the bottom while the
-        // block is streaming, manual drag at any time, and pause-on-user-scroll
-        // so a user reading earlier reasoning isn't yanked back to the tail by
-        // the next token.
-        AnimatedVisibility(visible = expanded && !overHardCap) {
-            val scrollState = rememberScrollState()
-            // [T-thinking-render-perf-android] Render only the tail window so
-            // Compose lays out at most `thinkingWindowSize` chars. `remember`
-            // keyed on the length recomputes the substring on each token, but
-            // the cost is O(window) not O(total). Snap the cut to the next
-            // newline (within 200 chars) so we don't start mid-line.
-            val isTruncated = charCount > thinkingWindowSize
-            val displayContent = remember(charCount) {
-                if (isTruncated) {
-                    val full = block.content
-                    val start = charCount - thinkingWindowSize
-                    val nl = full.indexOf('\n', start)
-                    if (nl in start until start + 200) full.substring(nl + 1)
-                    else full.substring(start)
-                } else {
-                    block.content
-                }
-            }
-            // [T-android-thinking-inner-scroll] Pause auto-follow once the user
-            // scrolls away from the bottom; resume it when they return. iOS
-            // pulls the user back unconditionally — but that fights every
-            // touch on Compose's smaller pause-threshold scroller, so we
-            // honor the user's drag the way the outer chat list does.
-            var userScrolledAway by remember(block.id) { mutableStateOf(false) }
-            // [FIX-261025-02] A finger drag only: `isScrollInProgress` is also
-            // true during the auto-follow's own scrollTo, which could read as
-            // "the user took control" in the frame before the new bottom lands.
-            val userDragging by scrollState.interactionSource.collectIsDraggedAsState()
-            LaunchedEffect(scrollState, block.id) {
-                snapshotFlow {
-                    Triple(
-                        scrollState.value,
-                        scrollState.maxValue,
-                        userDragging,
-                    )
-                }.collect { (v, max, dragging) ->
-                    // A nonzero gap from the bottom while the user is actively
-                    // dragging counts as "they took control". We don't flip
-                    // back until the gap closes — gives them room to scroll
-                    // up briefly without ping-ponging.
-                    val gap = (max - v).coerceAtLeast(0)
-                    when {
-                        dragging && gap > 4 -> userScrolledAway = true
-                        gap <= 4 -> userScrolledAway = false
-                    }
-                }
-            }
-            // Auto-follow: whenever the laid-out content grows, scroll to the
-            // new bottom.
-            // [FIX-261025-02] This used to watch `block.content.length`, but
-            // the effect keeps the `block` it captured at launch (its keys do
-            // not change per token) and AssistantBlock is immutable, so the
-            // flow emitted once and the scroller stayed at the top once the
-            // block hit its 300dp cap (reported as "thinking does not scroll
-            // to the latest"). It also scrolled to the PREVIOUS maxValue,
-            // before the new text was laid out. `maxValue` changes after
-            // layout, so following it fixes both.
-            LaunchedEffect(scrollState, block.id, isStreaming) {
-                if (!isStreaming) return@LaunchedEffect
-                snapshotFlow { scrollState.maxValue }
-                    .collect { max ->
-                        if (userScrolledAway) return@collect
-                        // scrollTo (not animateScrollTo) — animating fights
-                        // back-to-back token ticks; iOS uses a 0.15s linear
-                        // animation, but Compose's animateScrollTo cancels
-                        // any in-flight scroll, so streaming bursts get
-                        // jankier than a direct snap.
-                        scrollState.scrollTo(max)
-                    }
-            }
-            Column(
-                modifier = Modifier
-                    .padding(top = 6.dp)
-                    .heightIn(max = 300.dp)
-                    .verticalScroll(scrollState),
-            ) {
-                if (isTruncated) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text(
-                            text = stringResource(
-                                R.string.thinking_truncated_hint,
-                                displayContent.length / 1000,
-                                charCount / 1000,
-                            ),
-                            fontSize = 11.sp,
-                            color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.35f),
-                            // [T-thinking-hint-align] Vertical padding only. The iOS
-                            // original insets BOTH the hint and the thinking text by
-                            // 12pt; here the text below has no horizontal inset, so a
-                            // 12dp one on the hint alone left it indented past the
-                            // text's left edge.
-                            modifier = Modifier.padding(vertical = 4.dp).weight(1f, fill = false),
-                        )
-                        // [#467] The cut-off start is otherwise out of reach.
-                        if (canOpenFull) {
-                            Spacer(modifier = Modifier.width(8.dp))
-                            Text(
-                                text = stringResource(R.string.thinking_show_full),
-                                fontSize = 11.sp,
-                                fontWeight = FontWeight.Medium,
-                                color = thinkingBlue,
-                                modifier = Modifier
-                                    .clickable { showFullContent = true }
-                                    .padding(vertical = 4.dp),
-                            )
-                        }
-                    }
-                }
-                Text(
-                    text = displayContent,
-                    fontSize = 13.sp,
-                    color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.45f),
-                    lineHeight = 19.sp,
-                )
-            }
-        }
-
-        // [#467] Full-thinking viewer, from the hint row or (over the hard
-        // cap) the header. Only reachable once streaming has ended.
-        if (showFullContent && canOpenFull) {
-            ThinkingFullDialog(
-                content = block.content,
-                onDismiss = { showFullContent = false },
+        if (activeStream) {
+            DecorativeSpinner(color = tint, modifier = Modifier.size(13.dp), strokeWidth = 1.5.dp)
+        } else {
+            Icon(
+                imageVector = if (isDo) Icons.Default.CheckCircle else Icons.Outlined.AutoAwesome,
+                contentDescription = null,
+                tint = tint.copy(alpha = 0.85f),
+                modifier = Modifier.size(13.dp),
             )
         }
+        Spacer(modifier = Modifier.width(7.dp))
+        Text(
+            text = label,
+            fontSize = 12.5.sp,
+            fontWeight = FontWeight.Medium,
+            color = if (activeStream) tint else ChatColors.secondaryText,
+        )
     }
 }

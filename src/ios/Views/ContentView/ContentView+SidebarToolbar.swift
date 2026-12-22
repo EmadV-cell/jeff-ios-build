@@ -372,8 +372,6 @@ extension ContentView {
         ToolbarItem(placement: .topBarTrailing) {
             if !isSelecting {
                 Menu {
-                    // Shell Terminal & Rootfs Management locked behind the scenes
-                    Divider()
                     Button {
                         activeToolSheet = .browser
                     } label: {
@@ -410,7 +408,8 @@ extension ContentView {
                     // already correct — which is why only this one broke.
                     // A pre-scaled UIImage makes the intrinsic size 24pt at the
                     // source, independent of SwiftUI layout.
-                    Image(uiImage: Self.terminalCircleIcon)
+                    Image(systemName: "globe")
+                        .font(.system(size: 16, weight: .medium))
                 }
             }
         }

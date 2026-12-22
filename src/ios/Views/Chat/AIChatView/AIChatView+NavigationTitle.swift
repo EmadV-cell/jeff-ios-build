@@ -254,7 +254,7 @@ extension AIChatView {
         return VStack(spacing: 1) {
             // ChatGPT-style top selector: "Jeff <Model> ⌄" — tap anywhere to pick model
             Button {
-                showModelPicker = true
+                withAnimation(.spring(response: 0.24, dampingFraction: 0.88)) { showModelPicker.toggle() }
             } label: {
                 HStack(spacing: 5) {
                     ModelQuotaStatusDot(isAuthed: isAuthed,

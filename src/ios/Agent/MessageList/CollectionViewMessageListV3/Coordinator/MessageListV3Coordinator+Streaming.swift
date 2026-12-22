@@ -194,9 +194,22 @@ extension CollectionViewMessageListV3.Coordinator {
                 guard let self else { return }
                 let isTracking = self.viewController?.collectionView?.isTracking ?? false
                 if self.scrollMode != .autoScrolling || isTracking { return }
-                self.scrollToBottomNow()
+                if let cv = self.viewController?.collectionView, !cv.isDecelerating {
+                    let maxOff = cv.contentSize.height - cv.bounds.height + cv.adjustedContentInset.bottom
+                    let delta = maxOff - cv.contentOffset.y
+                    if delta > 1 && delta < 260 {
+                        UIView.animate(withDuration: 0.14, delay: 0, options: [.curveEaseOut, .beginFromCurrentState, .allowUserInteraction]) {
+                            cv.contentOffset = CGPoint(x: 0, y: maxOff)
+                        }
+                        self.syncScrollFlags()
+                    } else {
+                        self.scrollToBottomNow(animated: false)
+                    }
+                } else {
+                    self.scrollToBottomNow(animated: false)
+                }
             }
             pendingScrollWork = work
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.08, execute: work)
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.045, execute: work)
         }
 }

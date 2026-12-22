@@ -1408,7 +1408,7 @@ struct ToolLiveSheet: View {
     @ViewBuilder
     private var toolIcon: some View {
         switch block.kind {
-        case .shellTool: Image(systemName: "terminal")
+        case .shellTool: Image(systemName: "cpu")
         case .fileReadTool: Image(systemName: "doc.text")
         case .fileWriteTool: Image(systemName: "doc.text.fill")
         case .fileEditTool: Image(systemName: "square.and.pencil")

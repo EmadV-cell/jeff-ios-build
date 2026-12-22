@@ -438,7 +438,7 @@ internal fun ToolDetailSheet(
                         when {
                             copyDone -> Icons.Default.Check
                             isAgentTool -> Icons.AutoMirrored.Outlined.Chat
-                            isShellTool -> Icons.Default.Terminal
+                            isShellTool -> Icons.Default.Language
                             isBrowserTool -> Icons.Outlined.Public
                             else -> Icons.Default.ContentCopy
                         },

@@ -62,12 +62,12 @@ extension ContentView {
             return ($0.pinnedAt ?? .distantPast) > ($1.pinnedAt ?? .distantPast)
         }
 
-        if !pinned.isEmpty    { buckets.append(("Pinned", pinned)) }
-        if !today.isEmpty     { buckets.append(("Today", today)) }
-        if !yesterday.isEmpty { buckets.append(("Yesterday", yesterday)) }
-        if !thisWeek.isEmpty  { buckets.append(("This Week", thisWeek)) }
-        if !thisMonth.isEmpty { buckets.append(("This Month", thisMonth)) }
-        if !earlier.isEmpty   { buckets.append(("Earlier", earlier)) }
+        if !pinned.isEmpty    { buckets.append((JeffI18n.localizedSectionLabel("Pinned"), pinned)) }
+        if !today.isEmpty     { buckets.append((JeffI18n.localizedSectionLabel("Today"), today)) }
+        if !yesterday.isEmpty { buckets.append((JeffI18n.localizedSectionLabel("Yesterday"), yesterday)) }
+        if !thisWeek.isEmpty  { buckets.append((JeffI18n.localizedSectionLabel("This Week"), thisWeek)) }
+        if !thisMonth.isEmpty { buckets.append((JeffI18n.localizedSectionLabel("This Month"), thisMonth)) }
+        if !earlier.isEmpty   { buckets.append((JeffI18n.localizedSectionLabel("Earlier"), earlier)) }
         return buckets
     }
 

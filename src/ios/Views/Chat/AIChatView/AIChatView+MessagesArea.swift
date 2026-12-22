@@ -97,7 +97,7 @@ extension AIChatView {
             if vm.messages.isEmpty && !vm.isLoadingSession {
                 EmptyChatDirectoryTimeline(
                     onBrowse: { showFileBrowser = true },
-                    modelId: vm.selectedModel.id,
+                    modelId: vm.resolveCurrentEntry()?.model.id ?? vm.selectedModel.id,
                     onSelectPrompt: { txt in
                         vm.inputText = txt
                     }

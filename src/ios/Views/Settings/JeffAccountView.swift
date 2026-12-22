@@ -5,50 +5,179 @@ struct JeffHomeCenterChargePillView: View {
     let onTap: () -> Void
     @ObservedObject private var auth = JeffLabAuthManager.shared
 
-    private var needsTopUp: Bool {
-        guard let w = auth.wallet else { return false }
-        let isAdmin = auth.user?.role.lowercased() == "admin"
-        return !isAdmin && !w.isPaidCustomer && w.balanceToman <= 0
+    private var planLabel: String {
+        if let s = auth.subscription, s.enrolled {
+            let nm = JeffI18n.isPersian ? (s.titleFa.isEmpty ? s.planKey : s.titleFa) : (s.titleEn.isEmpty ? s.planKey.capitalized : s.titleEn)
+            if s.isFree || s.planKey == "free" {
+                return JeffI18n.t("upgrade")
+            }
+            return nm
+        }
+        return JeffI18n.t("upgrade")
     }
 
     var body: some View {
         Button(action: onTap) {
             HStack(spacing: 6) {
-                Image(systemName: "creditcard.fill")
-                    .font(.system(size: 14, weight: .semibold))
-                Text(JeffL10n.t("Charge", fa: "شارژ حساب"))
-                    .font(.system(size: 13, weight: .bold))
+                Image(systemName: "sparkles")
+                    .font(.system(size: 13, weight: .semibold))
+                    .foregroundStyle(Color(red: 0.22, green: 0.74, blue: 0.97))
+                Text(planLabel)
+                    .font(.system(size: 13, weight: .semibold))
                     .lineLimit(1)
+                    .foregroundStyle(Color(UIColor.label))
             }
-            .foregroundStyle(needsTopUp ? Color(red: 0x0D/255, green: 0x15/255, blue: 0x1C/255) : Color(UIColor.label))
             .padding(.horizontal, 18)
-            .frame(height: 48)
-            .background(
-                Capsule().fill(
-                    needsTopUp
-                        ? Color(red: 0xE6/255, green: 0xB8/255, blue: 0x5C/255)
-                        : Color(UIColor.secondarySystemBackground)
-                )
-            )
+            .frame(height: 46)
+            .background(.ultraThinMaterial, in: Capsule())
             .overlay(
                 Capsule().stroke(
-                    needsTopUp
-                        ? Color(red: 1.0, green: 0.85, blue: 0.52)
-                        : Color.primary.opacity(0.16),
+                    LinearGradient(
+                        colors: [Color(red: 0.22, green: 0.74, blue: 0.97).opacity(0.45), Color.primary.opacity(0.14)],
+                        startPoint: .topLeading, endPoint: .bottomTrailing
+                    ),
                     lineWidth: 1
                 )
             )
-            .shadow(color: .black.opacity(0.22), radius: 8, x: 0, y: 3)
+            .shadow(color: .black.opacity(0.18), radius: 10, x: 0, y: 4)
         }
         .buttonStyle(.plain)
     }
 }
+
+struct JeffModelPopupOverlay: View {
+    @Binding var isPresented: Bool
+    let currentModelId: String
+    let entries: [ModelEntry]
+    let onPick: (ModelEntry) -> Void
+
+    var body: some View {
+        let sorted = entries.sorted { JeffModelMeta.rank(for: $0.model.id) < JeffModelMeta.rank(for: $1.model.id) }
+        ZStack(alignment: .top) {
+            Color.black.opacity(0.32)
+                .ignoresSafeArea()
+                .onTapGesture {
+                    withAnimation(.spring(response: 0.24, dampingFraction: 0.88)) {
+                        isPresented = false
+                    }
+                }
+
+            VStack(alignment: .leading, spacing: 6) {
+                HStack {
+                    Text(JeffI18n.t("choose_model"))
+                        .font(.system(size: 12, weight: .semibold))
+                        .foregroundStyle(.secondary)
+                    Spacer()
+                    Button {
+                        withAnimation(.spring(response: 0.24, dampingFraction: 0.88)) {
+                            isPresented = false
+                        }
+                    } label: {
+                        Image(systemName: "xmark")
+                            .font(.system(size: 11, weight: .bold))
+                            .foregroundStyle(.secondary)
+                            .frame(width: 24, height: 24)
+                            .background(Color.primary.opacity(0.08), in: Circle())
+                    }
+                    .buttonStyle(.plain)
+                }
+                .padding(.horizontal, 12)
+                .padding(.top, 10)
+                .padding(.bottom, 2)
+
+                ForEach(sorted) { entry in
+                    let mid = entry.model.id
+                    let active = currentModelId.lowercased() == mid.lowercased()
+                    let tint = JeffModelMeta.tint(for: mid)
+                    let badge = JeffModelMeta.badge(for: mid)
+                    Button {
+                        onPick(entry)
+                        withAnimation(.spring(response: 0.24, dampingFraction: 0.88)) {
+                            isPresented = false
+                        }
+                    } label: {
+                        HStack(spacing: 11) {
+                            Image(systemName: JeffModelMeta.symbol(for: mid))
+                                .font(.system(size: 14, weight: .semibold))
+                                .foregroundStyle(tint)
+                                .frame(width: 34, height: 34)
+                                .background(tint.opacity(0.14), in: RoundedRectangle(cornerRadius: 10))
+
+                            VStack(alignment: .leading, spacing: 2) {
+                                HStack(spacing: 6) {
+                                    Text(JeffModelMeta.displayName(for: mid, fallback: entry.model.displayName))
+                                        .font(.system(size: 14, weight: .semibold))
+                                        .foregroundStyle(ChatColors.primaryText)
+                                    if !badge.isEmpty {
+                                        Text(badge)
+                                            .font(.system(size: 9.5, weight: .bold))
+                                            .foregroundStyle(tint)
+                                            .padding(.horizontal, 6)
+                                            .padding(.vertical, 2)
+                                            .background(tint.opacity(0.14), in: Capsule())
+                                    }
+                                }
+                                let sub = JeffModelMeta.subtitle(for: mid)
+                                if !sub.isEmpty {
+                                    Text(sub)
+                                        .font(.system(size: 11.5))
+                                        .foregroundStyle(.secondary)
+                                        .lineLimit(2)
+                                }
+                            }
+                            Spacer(minLength: 4)
+                            if active {
+                                Image(systemName: "checkmark.circle.fill")
+                                    .font(.system(size: 17))
+                                    .foregroundStyle(tint)
+                            }
+                        }
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 9)
+                        .background(
+                            active ? tint.opacity(0.10) : Color.clear,
+                            in: RoundedRectangle(cornerRadius: 12)
+                        )
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+            .padding(8)
+            .frame(maxWidth: 340)
+            .background(Color(UIColor.secondarySystemGroupedBackground).opacity(0.97), in: RoundedRectangle(cornerRadius: 20))
+            .overlay(RoundedRectangle(cornerRadius: 20).stroke(Color.primary.opacity(0.12), lineWidth: 1))
+            .shadow(color: .black.opacity(0.32), radius: 24, x: 0, y: 12)
+            .padding(.horizontal, 16)
+            .padding(.top, 56)
+            .environment(\.layoutDirection, JeffI18n.isRTL ? .rightToLeft : .leftToRight)
+            .transition(.opacity.combined(with: .scale(scale: 0.94, anchor: .top)))
+        }
+    }
+}
+
+
 
 struct JeffAccountView: View {
     @ObservedObject private var auth = JeffLabAuthManager.shared
     @Environment(\.scenePhase) private var scenePhase
     @State private var showLogoutConfirm = false
     @State private var refreshing = false
+
+    private var currentPlanName: String {
+        if let s = auth.subscription, s.enrolled {
+            let n = JeffI18n.isPersian ? (s.titleFa.isEmpty ? s.planKey : s.titleFa) : (s.titleEn.isEmpty ? s.planKey.capitalized : s.titleEn)
+            return n.isEmpty ? "Free" : n
+        }
+        return JeffI18n.pick(en: "Free", fa: "رایگان", ar: "مجاني", tr: "Ücretsiz", ru: "Бесплатно", de: "Gratis", fr: "Gratuit", es: "Gratis", zh: "免费版", ja: "無料", ko: "무료")
+    }
+
+    private var isPaidPlan: Bool {
+        if let s = auth.subscription, s.enrolled {
+            return !s.isFree && s.planKey != "free"
+        }
+        return false
+    }
 
     var body: some View {
         List {
@@ -58,9 +187,9 @@ struct JeffAccountView: View {
                         Image("JeffBrandLogo")
                             .resizable()
                             .scaledToFill()
-                            .frame(width: 48, height: 48)
-                            .clipShape(Circle())
-                            .overlay(Circle().stroke(Color.blue.opacity(0.45), lineWidth: 1.5))
+                            .frame(width: 50, height: 50)
+                            .clipShape(RoundedRectangle(cornerRadius: 14))
+                            .overlay(RoundedRectangle(cornerRadius: 14).stroke(Color.cyan.opacity(0.35), lineWidth: 1.2))
 
                         VStack(alignment: .leading, spacing: 3) {
                             Text(auth.user?.name.isEmpty == false ? auth.user!.name : "Jeff User")
@@ -74,6 +203,7 @@ struct JeffAccountView: View {
                             Task {
                                 refreshing = true
                                 await auth.syncAndProvision()
+                                _ = await auth.fetchSubscriptionStatus()
                                 refreshing = false
                             }
                         } label: {
@@ -81,78 +211,67 @@ struct JeffAccountView: View {
                                 ProgressView()
                             } else {
                                 Image(systemName: "arrow.clockwise")
+                                    .font(.system(size: 14, weight: .semibold))
                             }
                         }
                         .buttonStyle(.borderless)
                     }
 
-                    if let wallet = auth.wallet {
-                        Divider()
+                    Divider()
 
-                        HStack {
-                            VStack(alignment: .leading, spacing: 4) {
-                                Text(JeffL10n.t("Wallet Balance", fa: "موجودی کیف پول"))
-                                    .font(.caption)
-                                    .foregroundStyle(.secondary)
-                                Text(JeffL10n.formatBalance(wallet))
+                    HStack(alignment: .center, spacing: 10) {
+                        VStack(alignment: .leading, spacing: 3) {
+                            Text(JeffI18n.t("current_plan"))
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                            HStack(spacing: 6) {
+                                Text(currentPlanName)
                                     .font(.title3.bold())
-                            }
-                            Spacer()
-                            let validityText = JeffL10n.formatValidity(wallet.validityLabel)
-                            if !validityText.isEmpty {
-                                Text(validityText)
-                                    .font(.caption.weight(.medium))
-                                    .padding(.horizontal, 10)
-                                    .padding(.vertical, 5)
-                                    .background(Color.blue.opacity(0.14), in: Capsule())
-                                    .foregroundStyle(.blue)
+                                Text(JeffI18n.t("active"))
+                                    .font(.system(size: 10, weight: .bold))
+                                    .foregroundStyle(isPaidPlan ? Color.cyan : Color.green)
+                                    .padding(.horizontal, 8)
+                                    .padding(.vertical, 3)
+                                    .background((isPaidPlan ? Color.cyan : Color.green).opacity(0.14), in: Capsule())
                             }
                         }
-
-                        VStack(alignment: .leading, spacing: 6) {
-                            HStack {
-                                Text(JeffL10n.t("Quota Energy", fa: "انرژی مصرفی"))
-                                    .font(.caption)
-                                    .foregroundStyle(.secondary)
-                                Spacer()
-                                Text("\(wallet.energyPercent)%")
-                                    .font(.caption.monospacedDigit())
-                                    .foregroundStyle(.secondary)
-                            }
-                            ProgressView(value: Double(wallet.energyPercent), total: 100.0)
-                                .tint(.blue)
+                        Spacer()
+                        NavigationLink {
+                            JeffChargeAccountView()
+                        } label: {
+                            Text(JeffI18n.t("upgrade"))
+                                .font(.system(size: 12.5, weight: .bold))
+                                .foregroundStyle(Color(red: 0x0B/255, green: 0x12/255, blue: 0x1A/255))
+                                .padding(.horizontal, 14)
+                                .padding(.vertical, 8)
+                                .background(Color.cyan, in: Capsule())
                         }
+                        .buttonStyle(.plain)
                     }
                 }
                 .padding(.vertical, 6)
             } header: {
-                Text(JeffL10n.t("Jeff Lab Account", fa: "حساب کاربری Jeff Lab"))
+                Text(JeffI18n.pick(en: "Jeff Lab Account", fa: "حساب کاربری Jeff Lab", ar: "حساب Jeff Lab", tr: "Jeff Lab Hesabı", ru: "Аккаунт Jeff Lab"))
             }
 
             Section {
                 NavigationLink {
                     JeffChargeAccountView()
                 } label: {
-                    Label(
-                        JeffL10n.t("Charge Your Account", fa: "شارژ حساب کاربری"),
-                        systemImage: "creditcard.fill"
-                    )
-                    .font(.body.weight(.semibold))
-                    .foregroundStyle(.blue)
-                }
-
-                HStack {
-                    Text(JeffL10n.t("Synced Models", fa: "مدل‌های فعال"))
-                    Spacer()
-                    Text("\(auth.models.count)")
-                        .foregroundStyle(.secondary)
+                    Label {
+                        Text(JeffI18n.t("subscription"))
+                            .font(.body.weight(.semibold))
+                    } icon: {
+                        Image(systemName: "sparkles")
+                            .foregroundStyle(.cyan)
+                    }
                 }
 
                 if let privacyURL = URL(string: "https://jefflab.ir/privacy") {
                     Link(destination: privacyURL) {
                         HStack {
                             Label(
-                                JeffL10n.t("Terms & Privacy Policy", fa: "قوانین و حریم خصوصی"),
+                                JeffI18n.pick(en: "Terms & Privacy Policy", fa: "قوانین و حریم خصوصی", ar: "الشروط والخصوصية", tr: "Koşullar ve Gizlilik", ru: "Условия и конфиденциальность"),
                                 systemImage: "doc.text.fill"
                             )
                             Spacer()
@@ -170,21 +289,25 @@ struct JeffAccountView: View {
                 } label: {
                     HStack {
                         Spacer()
-                        Label(JeffL10n.t("Sign Out", fa: "خروج از حساب"), systemImage: "rectangle.portrait.and.arrow.right")
+                        Label(
+                            JeffI18n.pick(en: "Sign Out", fa: "خروج از حساب", ar: "تسجيل الخروج", tr: "Çıkış Yap", ru: "Выйти"),
+                            systemImage: "rectangle.portrait.and.arrow.right"
+                        )
                         Spacer()
                     }
                 }
             }
         }
-        .navigationTitle(JeffL10n.t("Jeff Account", fa: "حساب کاربری Jeff"))
+        .navigationTitle(JeffI18n.pick(en: "Jeff Account", fa: "حساب کاربری Jeff"))
         .navigationBarTitleDisplayMode(.inline)
-        .environment(\.layoutDirection, JeffL10n.isPersian ? .rightToLeft : .leftToRight)
+        .environment(\.layoutDirection, JeffI18n.isRTL ? .rightToLeft : .leftToRight)
         .task {
             if auth.pendingPaymentOrderId != nil {
                 await auth.verifyPendingPaymentAndSync()
             } else {
                 await auth.syncAndProvision()
             }
+            _ = await auth.fetchSubscriptionStatus()
         }
         .onChange(of: scenePhase) { newPhase in
             if newPhase == .active {
@@ -194,33 +317,34 @@ struct JeffAccountView: View {
                     } else {
                         await auth.syncAndProvision()
                     }
+                    _ = await auth.fetchSubscriptionStatus()
                 }
             }
         }
         .alert(
-            JeffL10n.t("Sign Out of Jeff?", fa: "خروج از حساب Jeff؟"),
+            JeffI18n.pick(en: "Sign Out of Jeff?", fa: "خروج از حساب Jeff؟"),
             isPresented: $showLogoutConfirm
         ) {
-            Button(JeffL10n.t("Cancel", fa: "انصراف"), role: .cancel) {}
-            Button(JeffL10n.t("Sign Out", fa: "خروج"), role: .destructive) {
+            Button(JeffI18n.pick(en: "Cancel", fa: "انصراف"), role: .cancel) {}
+            Button(JeffI18n.pick(en: "Sign Out", fa: "خروج"), role: .destructive) {
                 Task { await auth.logout() }
             }
         } message: {
-            Text(JeffL10n.t(
-                "Your local Jeff API credentials will be removed from this device.",
-                fa: "اطلاعات نشست و کلید دسترسی Jeff از این دستگاه حذف خواهد شد."
+            Text(JeffI18n.pick(
+                en: "Your local Jeff session will be removed from this device.",
+                fa: "اطلاعات نشست Jeff از این دستگاه حذف خواهد شد."
             ))
         }
     }
 }
 
+
 // MARK: - In-App Charge & Usage Analytics Screen (1D..3Y Chart + Live Server Pricing)
 
 enum JeffChargeTab: Int {
     case plans = 0
-    case custom = 1
-    case usage = 2
-    case history = 3
+    case usage = 1
+    case history = 2
 }
 
 struct JeffChargeAccountView: View {
@@ -235,14 +359,7 @@ struct JeffChargeAccountView: View {
     @State private var plansCatalog: [JeffSubPlan] = []
     @State private var plansLoading = true
     @State private var plansError: String? = nil
-    @State private var switchingMode = false
-    @State private var quote: JeffPricingQuote? = nil
-    @State private var quoteLoading = true
-    @State private var quoteError: String? = nil
 
-    @State private var customInput = ""
-    @State private var selectedPresetUsd: Double? = 15.0
-    @State private var debounceTask: Task<Void, Never>? = nil
 
     @State private var payingTag: String? = nil
     @State private var actionError: String? = nil
@@ -294,7 +411,6 @@ struct JeffChargeAccountView: View {
     var body: some View {
         ScrollView {
             VStack(spacing: 14) {
-                walletHeaderCard
 
                 if auth.paymentVerifying {
                     HStack(spacing: 10) {
@@ -312,10 +428,9 @@ struct JeffChargeAccountView: View {
                 }
 
                 Picker("", selection: $tab) {
-                    Text(JeffL10n.t("Plans", fa: "اشتراک‌ها")).tag(JeffChargeTab.plans)
-                    Text(JeffL10n.t("PAYG", fa: "کیف پول")).tag(JeffChargeTab.custom)
-                    Text(JeffL10n.t("Usage", fa: "مصرف")).tag(JeffChargeTab.usage)
-                    Text(JeffL10n.t("History", fa: "سوابق")).tag(JeffChargeTab.history)
+                    Text(JeffI18n.t("plans_tab")).tag(JeffChargeTab.plans)
+                    Text(JeffI18n.t("usage_tab")).tag(JeffChargeTab.usage)
+                    Text(JeffI18n.t("history_tab")).tag(JeffChargeTab.history)
                 }
                 .pickerStyle(.segmented)
                 .onChange(of: tab) { newTab in
@@ -349,8 +464,6 @@ struct JeffChargeAccountView: View {
                 switch tab {
                 case .plans:
                     plansSection
-                case .custom:
-                    customSection
                 case .usage:
                     usageSection
                 case .history:
@@ -362,7 +475,7 @@ struct JeffChargeAccountView: View {
             .padding(16)
         }
         .background(Color(UIColor.systemGroupedBackground).ignoresSafeArea())
-        .navigationTitle(JeffL10n.t("Charge Your Account", fa: "شارژ حساب کاربری"))
+        .navigationTitle(JeffI18n.t("subscription"))
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             if showCloseButton {
@@ -374,7 +487,6 @@ struct JeffChargeAccountView: View {
                 Button {
                     Task {
                         await loadPlansCatalog()
-                        await loadQuote(usd: selectedPresetUsd ?? 15.0, syncField: false)
                         _ = await auth.fetchSubscriptionStatus()
                         if tab == .usage { await loadUsage(usageRange) }
                         await loadHistory()
@@ -383,15 +495,14 @@ struct JeffChargeAccountView: View {
                 } label: {
                     Image(systemName: "arrow.clockwise")
                 }
-                .disabled(quoteLoading || usageLoading)
+                .disabled(plansLoading || usageLoading)
             }
         }
-        .environment(\.layoutDirection, isFa ? .rightToLeft : .leftToRight)
+        .environment(\.layoutDirection, JeffI18n.isRTL ? .rightToLeft : .leftToRight)
         .task {
             tab = initialTab
             await loadPlansCatalog()
             _ = await auth.fetchSubscriptionStatus()
-            await loadQuote(usd: 15.0, syncField: true)
             await loadHistory()
             if initialTab == .usage {
                 await loadUsage(usageRange)
@@ -414,38 +525,6 @@ struct JeffChargeAccountView: View {
         }
     }
 
-    private var walletHeaderCard: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            HStack {
-                Text(auth.wallet.map { JeffL10n.formatBalance($0) } ?? (isFa ? "۰ تومان" : "0 Toman"))
-                    .font(.title3.bold())
-                    .foregroundStyle(.blue)
-                Spacer()
-                let subBadge: String = {
-                    if let s = auth.subscription, s.enrolled {
-                        return isFa ? (s.titleFa.isEmpty ? s.planKey : s.titleFa) : (s.titleEn.isEmpty ? s.planKey.capitalized : s.titleEn)
-                    }
-                    return JeffL10n.t("3-Year Wallet", fa: "کیف پول ۳ ساله")
-                }()
-                Text(subBadge)
-                    .font(.caption2.bold())
-                    .padding(.horizontal, 9)
-                    .padding(.vertical, 4)
-                    .background(Color.blue.opacity(0.14), in: Capsule())
-                    .foregroundStyle(.blue)
-            }
-            Text(JeffL10n.t(
-                "3-year wallet for Jeff App — no monthly expiration.",
-                fa: "کیف پول ۳ ساله اختصاصی اپلیکیشن Jeff — بدون انقضای ماهانه."
-            ))
-            .font(.caption)
-            .foregroundStyle(.secondary)
-        }
-        .padding(14)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Color(UIColor.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 14))
-    }
-
     private func paymentResultBanner(_ res: JeffPaymentStatusResult) -> some View {
         let ok = res.status == "verified"
         let cancelled = res.status == "cancelled"
@@ -453,7 +532,7 @@ struct JeffChargeAccountView: View {
         let accent: Color = ok ? .green : (cancelled ? .orange : (pending ? .blue : .red))
         let iconName = ok ? "checkmark.circle.fill" : (cancelled ? "xmark.circle.fill" : (pending ? "clock.fill" : "exclamationmark.triangle.fill"))
         let titleText: String = {
-            if ok { return JeffL10n.t("Payment Verified & Wallet Charged!", fa: "پرداخت تایید شد و حساب شارژ گردید!") }
+            if ok { return JeffL10n.t("Subscription Activated!", fa: "اشتراک شما فعال شد!") }
             if cancelled { return JeffL10n.t("Payment Cancelled", fa: "پرداخت لغو شد") }
             if pending { return JeffL10n.t("Payment Pending", fa: "در انتظار تایید بانک") }
             return JeffL10n.t("Payment Not Completed", fa: "پرداخت تکمیل نشد")
@@ -467,8 +546,8 @@ struct JeffChargeAccountView: View {
                     )
                 }
                 return JeffL10n.t(
-                    "+\(fmtNum(res.creditedToman)) Toman added to your 3-year wallet. Ref ID: \(res.refId ?? res.orderId)",
-                    fa: "مبلغ +\(fmtNum(res.creditedToman)) تومان با ۳ سال اعتبار به کیف پول شما اضافه شد. کد پیگیری: \(res.refId ?? res.orderId)"
+                    "Subscription updated! Ref ID: \(res.refId ?? res.orderId)",
+                    fa: "اشتراک شما با موفقیت بروزرسانی شد! کد پیگیری: \(res.refId ?? res.orderId)"
                 )
             }
             if cancelled {
@@ -578,7 +657,7 @@ struct JeffChargeAccountView: View {
             list.append(isFa ? "مدل‌ها: \(p.allowedPacks.map(packShortName).joined(separator: "، "))" : "Models: \(p.allowedPacks.map(packShortName).joined(separator: ", "))")
             if !img.isEmpty { list.append(isFa ? "تصویر: \(img)" : "Images: \(img)") }
             if p.allowPdfInput { list.append(isFa ? "تحلیل مستقیم PDF و اسناد" : "Direct PDF & document analysis") }
-            list.append(isFa ? "در دسترس روی ویندوز، اوبونتو و اندروید" : "Available on Windows, Ubuntu & Android")
+            list.append(JeffI18n.t("available_platforms"))
             return list
         }
         let prevPacks = Set(prev?.allowedPacks ?? [])
@@ -761,167 +840,6 @@ struct JeffChargeAccountView: View {
     }
 
     @ViewBuilder
-    private var customSection: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            VStack(alignment: .leading, spacing: 6) {
-                Text(JeffL10n.t("Base top-up amount (Toman)", fa: "مبلغ پایه شارژ (به تومان)"))
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                TextField(
-                    JeffL10n.t("Enter amount in Toman", fa: "مبلغ را به تومان وارد کنید"),
-                    text: $customInput
-                )
-                .keyboardType(.numberPad)
-                .padding(.horizontal, 14)
-                .frame(height: 48)
-                .background(Color(UIColor.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 12))
-                .overlay(RoundedRectangle(cornerRadius: 12).stroke(Color.secondary.opacity(0.25), lineWidth: 1))
-                .onChange(of: customInput) { newVal in
-                    let clean = String(asciiDigits(newVal).prefix(10))
-                    if clean != newVal { customInput = clean }
-                    actionError = nil
-                    if let n = Int64(clean), n >= 50_000 {
-                        debounceTask?.cancel()
-                        debounceTask = Task {
-                            try? await Task.sleep(nanoseconds: 320_000_000)
-                            if !Task.isCancelled {
-                                await loadQuote(toman: n, syncField: false)
-                            }
-                        }
-                    }
-                }
-            }
-
-            if let q = quote {
-                Text(JeffL10n.t(
-                    "Minimum amount: \(fmtNum(q.minToman)) Toman",
-                    fa: "حداقل مبلغ پایه: \(fmtNum(q.minToman)) تومان"
-                ))
-                .font(.caption)
-                .foregroundStyle(.blue)
-
-                let row1: [(Double, Int64, String)] = [
-                    (3, q.presetMin3, JeffL10n.t("Min", fa: "حداقل")),
-                    (5, q.presetStarter5, JeffL10n.t("Starter", fa: "پایه")),
-                    (15, q.presetPro15, JeffL10n.t("Pro VIP", fa: "حرفه‌ای")),
-                ]
-                let row2: [(Double, Int64, String)] = [
-                    (25, q.presetCustom25, JeffL10n.t("Special", fa: "ویژه")),
-                    (35, q.presetSuper35, JeffL10n.t("Super VIP", fa: "سوپر")),
-                    (70, q.presetUltra70, JeffL10n.t("Ultra VIP", fa: "اولترا")),
-                ]
-                ForEach([row1, row2].indices, id: \.self) { rIdx in
-                    let items = rIdx == 0 ? row1 : row2
-                    HStack(spacing: 8) {
-                        ForEach(items.indices, id: \.self) { cIdx in
-                            let item = items[cIdx]
-                            let selected = selectedPresetUsd == item.0
-                            Button {
-                                selectedPresetUsd = item.0
-                                debounceTask?.cancel()
-                                if item.1 > 0 { customInput = "\(item.1)" }
-                                Task { await loadQuote(usd: item.0, syncField: true) }
-                            } label: {
-                                VStack(spacing: 2) {
-                                    Text(fmtNum(item.1))
-                                        .font(.caption.bold())
-                                        .lineLimit(1)
-                                        .minimumScaleFactor(0.75)
-                                    Text(item.2)
-                                        .font(.caption2)
-                                        .foregroundStyle(.secondary)
-                                        .lineLimit(1)
-                                }
-                                .frame(maxWidth: .infinity)
-                                .padding(.vertical, 8)
-                                .background(
-                                    selected ? Color.blue.opacity(0.18) : Color(UIColor.secondarySystemGroupedBackground),
-                                    in: RoundedRectangle(cornerRadius: 10)
-                                )
-                                .overlay(
-                                    RoundedRectangle(cornerRadius: 10).stroke(
-                                        selected ? Color.blue : Color.secondary.opacity(0.2),
-                                        lineWidth: 1
-                                    )
-                                )
-                            }
-                            .buttonStyle(.plain)
-                        }
-                    }
-                }
-
-                VStack(spacing: 8) {
-                    summaryRow(JeffL10n.t("Base top-up amount", fa: "مبلغ پایه شارژ"), fmtToman(q.subtotalToman))
-                    summaryRow(JeffL10n.t("Bank gateway fee share", fa: "سهم کارمزد درگاه بانکی"), fmtToman(q.taxToman))
-                    summaryRow(JeffL10n.t("Payable at bank gateway", fa: "مبلغ قابل پرداخت در درگاه"), fmtToman(q.payableToman))
-                    Divider()
-                    summaryRow(JeffL10n.t("3-year wallet credit", fa: "اعتبار افزوده‌شده (۳ ساله)"), "+\(fmtToman(q.creditedToman))", highlight: true)
-                    if !q.unlockedTierName.isEmpty {
-                        Text(q.unlockedTierName)
-                            .font(.caption2)
-                            .foregroundStyle(.secondary)
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                    }
-                }
-                .padding(14)
-                .background(Color(UIColor.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 14))
-
-                Button {
-                    let entered = Int64(asciiDigits(customInput)) ?? 0
-                    if entered < q.minToman {
-                        actionError = JeffL10n.t(
-                            "Minimum base top-up amount is \(fmtNum(q.minToman)) Toman.",
-                            fa: "حداقل مبلغ پایه شارژ \(fmtNum(q.minToman)) تومان است."
-                        )
-                    } else {
-                        Task { await launchPayment(amountToman: entered, tag: "custom") }
-                    }
-                } label: {
-                    Group {
-                        if payingTag == "custom" || quoteLoading {
-                            ProgressView().tint(.white)
-                        } else {
-                            Text(JeffL10n.t("Pay Online & Charge Instantly", fa: "پرداخت آنلاین و شارژ آنی حساب"))
-                                .fontWeight(.bold)
-                        }
-                    }
-                    .frame(maxWidth: .infinity)
-                    .frame(height: 50)
-                    .background(Color.blue, in: RoundedRectangle(cornerRadius: 12))
-                    .foregroundStyle(.white)
-                }
-                .disabled(payingTag != nil || quoteLoading)
-
-                if !q.capacities.isEmpty {
-                    Text(JeffL10n.t("Estimated usage capacity", fa: "برآورد ظرفیت استفاده با این مبلغ"))
-                        .font(.subheadline.bold())
-                        .padding(.top, 4)
-
-                    ForEach(q.capacities) { cap in
-                        VStack(alignment: .leading, spacing: 4) {
-                            HStack {
-                                Text(cap.displayName)
-                                    .font(.subheadline.bold())
-                                    .foregroundStyle(.blue)
-                                Spacer()
-                                Text("≈ \(fmtNum(Int64(cap.estimatedCount))) \(cap.shortUnit)")
-                                    .font(.caption.bold())
-                            }
-                            if !cap.description.isEmpty {
-                                Text(cap.description)
-                                    .font(.caption)
-                                    .foregroundStyle(.secondary)
-                            }
-                        }
-                        .padding(12)
-                        .background(Color(UIColor.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 12))
-                    }
-                }
-            }
-        }
-    }
-
-    @ViewBuilder
     private var usageSection: some View {
         let ranges: [(String, String)] = [
             ("1d", JeffL10n.t("1D", fa: "۱ روز")),
@@ -1014,33 +932,8 @@ struct JeffChargeAccountView: View {
                     .background(stColor.opacity(0.15), in: Capsule())
                     .foregroundStyle(stColor)
                 Spacer()
-                if switchingMode { ProgressView().scaleEffect(0.75) }
             }
 
-            // Billing mode toggle: Subscription vs 3-Year Wallet
-            HStack(spacing: 6) {
-                ForEach([("subscription", JeffL10n.t("Subscription", fa: "اشتراک")), ("payg", JeffL10n.t("3-Year Wallet", fa: "کیف پول ۳ ساله"))], id: \.0) { mode, label in
-                    let active = s.billingMode == mode
-                    Button {
-                        if !active && !switchingMode {
-                            Task {
-                                switchingMode = true
-                                let r = await auth.setBillingMode(mode)
-                                switchingMode = false
-                                if case .failure(let e) = r { actionError = JeffL10n.localizeError(e.message) }
-                            }
-                        }
-                    } label: {
-                        Text(label)
-                            .font(.caption.weight(.semibold))
-                            .frame(maxWidth: .infinity)
-                            .padding(.vertical, 7)
-                            .background(active ? Color.primary : Color.secondary.opacity(0.12), in: RoundedRectangle(cornerRadius: 9))
-                            .foregroundStyle(active ? Color(UIColor.systemBackground) : Color.primary)
-                    }
-                    .buttonStyle(.plain)
-                }
-            }
 
             subMeterRow(
                 JeffL10n.t("\(s.primaryHours)h window", fa: "پنجره \(s.primaryHours) ساعته"),
@@ -1239,7 +1132,7 @@ struct JeffChargeAccountView: View {
                         HStack {
                             Text(inv.orderId)
                                 .font(.caption.monospaced().bold())
-                            Text(inv.orderId.uppercased().hasPrefix("JSUB-") ? JeffL10n.t("Plan", fa: "اشتراک") : JeffL10n.t("Wallet", fa: "کیف پول"))
+                            Text(JeffI18n.t("plan_badge"))
                                 .font(.caption2.weight(.semibold))
                                 .padding(.horizontal, 6).padding(.vertical, 2)
                                 .background(Color.blue.opacity(0.14), in: Capsule())
@@ -1334,22 +1227,6 @@ struct JeffChargeAccountView: View {
         }
     }
 
-    private func loadQuote(toman: Int64? = nil, usd: Double? = nil, syncField: Bool) async {
-        quoteLoading = true
-        quoteError = nil
-        let res = await auth.fetchPricingQuote(toman: toman, usd: usd, lang: apiLang)
-        quoteLoading = false
-        switch res {
-        case .success(let q):
-            quote = q
-            if syncField || customInput.isEmpty {
-                customInput = "\(q.subtotalToman)"
-            }
-        case .failure(let err):
-            quoteError = JeffL10n.localizeError(err.message)
-        }
-    }
-
     private func loadUsage(_ rk: String) async {
         usageLoading = true
         usageError = nil
@@ -1372,22 +1249,4 @@ struct JeffChargeAccountView: View {
         historyLoading = false
     }
 
-    private func launchPayment(planKey: String? = nil, amountToman: Int64? = nil, tag: String) async {
-        actionError = nil
-        payingTag = tag
-        let res = await auth.createAppPaymentOrder(
-            planKey: planKey,
-            amountToman: amountToman,
-            idempotencyKey: UUID().uuidString.lowercased()
-        )
-        payingTag = nil
-        switch res {
-        case .success(let order):
-            await MainActor.run {
-                UIApplication.shared.open(order.paymentUrl)
-            }
-        case .failure(let err):
-            actionError = JeffL10n.localizeError(err.message)
-        }
-    }
 }

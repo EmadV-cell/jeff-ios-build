@@ -41,6 +41,8 @@ import ir.jefflab.app.ui.theme.ChatColors
 import ir.jefflab.app.ui.components.rememberDecorativeTick
 import ir.jefflab.app.ui.components.decorativePhase
 import ir.jefflab.app.ui.components.decorativePingPong
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.foundation.shape.RoundedCornerShape
 
 // [T-android-split-chat] Self-contained "thinking / streaming" dot indicators
 // extracted verbatim from ChatScreen.kt. `internal` so the chat package can
@@ -200,42 +202,48 @@ internal fun TypingIndicator(
     retryMax: Int = 0,
     onRetryBadgeClick: (() -> Unit)? = null,
 ) {
-    // [T-android-decorative-anim-perf] Shared 30 fps tick instead of a private
-    // 90 fps infinite transition; the layer-lambda read below was already right.
+    val context = androidx.compose.ui.platform.LocalContext.current
     val tick = rememberDecorativeTick()
-    // Live Soul name → "<custom name> is thinking…" when the user renamed
-    // the assistant in Soul settings. SoulStore.cachedMetadata is a StateFlow
-    // that's updated on save (SoulSettingsScreen) and at app start
-    // (JeffLabApp.onCreate via refreshCache); collectAsState makes Compose
-    // recompose the indicator immediately when it changes.
-    val soulMeta by ir.jefflab.app.agent.SoulStore.cachedMetadata.collectAsState()
-    val soulName = "Jeff"
+    val mode by ir.jefflab.app.jeff.JeffModeManager.mode.collectAsState()
+    val isDo = mode == ir.jefflab.app.jeff.JeffChatMode.DO
+    val stages = ir.jefflab.app.ui.jeff.JeffI18n.thinkingStages(context, isDo)
+    var stageIdx by remember(isDo) { mutableIntStateOf(0) }
+    LaunchedEffect(isDo) {
+        stageIdx = 0
+        while (true) {
+            kotlinx.coroutines.delay(2600L)
+            stageIdx = (stageIdx + 1) % stages.size.coerceAtLeast(1)
+        }
+    }
+    val tint = if (isDo) Color(0xFF38BDF8) else ChatColors.tertiaryText
 
     Row(
-        modifier = Modifier.padding(top = 2.dp, bottom = 8.dp),
-        verticalAlignment = Alignment.Bottom,
+        modifier = Modifier
+            .padding(top = 2.dp, bottom = 8.dp)
+            .background(tint.copy(alpha = if (isDo) 0.10f else 0.06f), RoundedCornerShape(50))
+            .padding(horizontal = 12.dp, vertical = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
     ) {
         if (retryAttempt > 0 && onRetryBadgeClick != null) {
-            androidx.compose.foundation.layout.Box(modifier = Modifier.align(Alignment.CenterVertically)) {
+            Box(modifier = Modifier.align(Alignment.CenterVertically)) {
                 RetryBadge(attempt = retryAttempt, maxAttempts = retryMax, onClick = onRetryBadgeClick)
             }
         }
         Text(
-            text = stringResource(R.string.chat_typing_indicator, soulName),
-            fontSize = 15.sp,
-            color = ChatColors.tertiaryText,
+            text = stages[stageIdx % stages.size.coerceAtLeast(1)],
+            fontSize = 13.5.sp,
+            fontWeight = FontWeight.Medium,
+            color = tint,
         )
-        // Animated bouncing dots
-        val dots = listOf(".", ".", ".")
-        dots.forEachIndexed { index, dot ->
+        listOf(".", ".", ".").forEachIndexed { index, dot ->
             Text(
                 text = dot,
-                fontSize = 15.sp,
+                fontSize = 14.sp,
                 fontWeight = FontWeight.Bold,
-                color = ChatColors.tertiaryText,
+                color = tint,
                 modifier = Modifier.graphicsLayer {
                     val p = decorativePingPong(decorativePhase(tick.value, 800, index * 150))
-                    translationY = -6.dp.toPx() * p
+                    translationY = -4.dp.toPx() * p
                 },
             )
         }

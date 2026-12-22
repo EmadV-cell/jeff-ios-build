@@ -42,7 +42,7 @@ struct AssistantBlockView: View {
             )
             .padding(.vertical, 2)
         case .shellTool:
-            ToolCapsuleView(block: block, icon: "terminal", accentColor: .green,
+            ToolCapsuleView(block: block, icon: "cpu", accentColor: .cyan,
                             commandStartTime: commandStartTime, onStop: onStop, browserPool: browserPool,
                             toolSnapshots: toolSnapshots, detailBlock: $detailBlock)
         case .fileReadTool:
@@ -922,319 +922,61 @@ enum ThinkingAutoExpand {
 struct ThinkingBlockView: View {
     @ObservedObject var block: AssistantBlock
     let isStreaming: Bool
-
-    // [T-thinking-scroll-followback GH#125] Per-view follow state. Reset on
-    // cell reuse / re-entry is fine — a fresh view simply follows again.
-    @State private var thinkingUserScrolledAway = false
-    @State private var lastThinkingDragAt: Date = .distantPast
-    @State private var frozenThinkingContent: String? = nil
-    /// [T-thinking-expand-stuck-height] Body height (capped like the
-    /// ScrollView) last reported to the list, so a streaming expanded block
-    /// asks for a re-measure once per line of growth, not per flush.
-    @State private var lastReportedBodyHeight: CGFloat = 0
-
-    /// The expanded body's height cap (the ScrollView's maxHeight).
-    static let bodyMaxHeight: CGFloat = 300
-    /// Growth that triggers a re-measure: about one 13pt line with spacing.
-    static let bodyRemeasureStep: CGFloat = 20
-
-    /// Bind to block.isThinkingExpanded so state survives cell reuse and triggers cell re-sizing.
-    private var isExpanded: Binding<Bool> {
-        Binding(
-            get: { block.isThinkingExpanded },
-            set: { block.isThinkingExpanded = $0 }
-        )
-    }
+    @ObservedObject private var modeMgr = JeffModeManager.shared
+    @State private var stageIdx: Int = 0
+    @State private var pulse: Bool = false
 
     init(block: AssistantBlock, isStreaming: Bool) {
         self.block = block
         self.isStreaming = isStreaming
-        // Auto-expand-on-stream is handled in `.onAppear` (gated by block.id)
-        // rather than from `init`. Mutating @Published from a SwiftUI view
-        // initializer fires for every cell-reuse pass and was reaching the
-        // wrong block when the cell was being recycled between an earlier
-        // (frozen) thinking block and the currently-streaming one — manifesting
-        // as "tap an old thinking block, see the streaming block's content."
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            // Header
-            HStack(spacing: 6) {
-                Image("ThinkingIcon")
-                    .resizable()
-                    .frame(width: 14, height: 14)
-                    .foregroundStyle(.blue)
-                Text(AppLocalized("Deep Thinking"))
-                    .font(.system(size: 13, weight: .semibold))
-                    .foregroundStyle(.blue)
-                if isStreaming {
-                    ProgressView()
-                        .controlSize(.mini)
-                        .tint(.blue)
-                }
-                Spacer()
-                // [T-thinking-count-beside-chevron] The character count sits at
-                // the RIGHT end, tight against the chevron, matching Android
-                // (ChatAssistantMessageUI.kt: weight(1f) → count → 4dp → icon).
-                //
-                // It used to sit immediately after the title, on the left of the
-                // spacer, so the two platforms disagreed. The 4pt gap is the
-                // HStack's own `spacing: 6` overridden locally — the enclosing
-                // spacing would otherwise put 6pt here and the number would not
-                // read as belonging to the chevron.
-                HStack(spacing: 4) {
-                    if block.content.count > 0 || block.thinkingContentBuffer.count > 0 {
-                        let charCount = max(block.content.count, block.thinkingContentBuffer.count)
-                        Text(charCount > 1000 ? "\(charCount / 1000)K" : "\(charCount)")
-                            .font(.system(size: 11, weight: .medium, design: .monospaced))
-                            .foregroundStyle(.blue.opacity(0.6))
-                    }
-                    Image(systemName: isExpanded.wrappedValue ? "chevron.up" : "chevron.down")
-                        .font(.system(size: 11, weight: .medium))
-                        .foregroundStyle(.blue.opacity(0.5))
-                }
-            }
-            .padding(.horizontal, 12)
-            .padding(.vertical, 10)
-            .contentShape(Rectangle())
-            .onTapGesture {
-                // Mark before flipping so any concurrent stream-end collapse
-                // observer in this view sees `thinkingUserToggled = true`
-                // and bails out instead of stomping the user's choice.
-                // The collection view's cached height is invalidated by the
-                // `onChange(of: isThinkingExpanded)` observer below — single
-                // source of truth so the auto-collapse path stays in sync.
-                AppLogger(category: "ThinkingCollapse").info("[ThinkingCollapse] tap block=\(block.id.uuidString.prefix(8)) wasExpanded=\(isExpanded.wrappedValue) streaming=\(isStreaming) contentLen=\(block.content.count)")
-                block.thinkingUserToggled = true
-                if !isExpanded.wrappedValue {
-                    block.flushThinkingBuffer()
-                }
-                isExpanded.wrappedValue.toggle()
-            }
+        let isDo = modeMgr.isDoMode
+        let stages = JeffI18n.thinkingStages(isDo: isDo)
+        let label = isStreaming ? stages[stageIdx % stages.count] : JeffI18n.t(isDo ? "thinking_done_do" : "thinking_done_chat")
+        let tint: Color = isDo ? Color.cyan : Color.blue
 
-            // Content — only visible when expanded, windowed to the tail
-            // to prevent UI freeze on very long thinking (T-thinking-render-perf-ios).
-            if isExpanded.wrappedValue, !block.content.isEmpty {
-                // [T-thinking-stream-window] While STREAMING, shrink the tail
-                // window 8000 → 2000: every flush re-lays-out the whole Text
-                // on the main thread, and an 8K plain-text relayout per flush
-                // is the reported "5K starts to lag, 10K unusable" jank (the
-                // hitch cost scales with the WINDOW, not the total). Reading
-                // the live tail only needs the recent context; the full 8K
-                // window comes back the moment streaming ends.
-                let windowSize = isStreaming ? 2000 : 8000
-                let total = block.content.count
-                let isTruncated = total > windowSize
-                let displayContent: String = frozenThinkingContent ?? {
-                    // [T-thinkperf-release-displaylink] The slice timing and
-                    // body-eval counter that used to wrap this closure are gone.
-                    // It runs on EVERY body evaluation of an expanded thinking
-                    // block, so it paid two CFAbsoluteTimeGetCurrent calls per
-                    // eval to feed a counter only ThinkPerf's own log lines read.
-                    // The question it existed to answer — do body re-evals track
-                    // per-token contentUpdateSeq rather than the flush? — was
-                    // answered (they did) and fixed.
-                    guard isTruncated else { return block.content }
-                    let startIdx = block.content.index(block.content.endIndex, offsetBy: -windowSize)
-                    let cleanStart = block.content[startIdx...].firstIndex(of: "\n")
-                        .map { block.content.index(after: $0) } ?? startIdx
-                    return String(block.content[cleanStart...])
-                }()
-
-                ScrollViewReader { proxy in
-                    ScrollView {
-                        VStack(alignment: .leading, spacing: 0) {
-                            if isTruncated {
-                                Text("Showing last \(displayContent.count / 1000)K of \(total / 1000)K characters", comment: "Thinking window truncation hint")
-                                    .font(.system(size: 11))
-                                    .foregroundStyle(.secondary)
-                                    .padding(.horizontal, 12)
-                                    .padding(.bottom, 4)
-                            }
-                            // [T-thinking-stream-jank] textSelection(.enabled)
-                            // makes SwiftUI Text substantially more expensive
-                            // per layout; selecting text that is actively
-                            // moving is useless anyway — enable it only once
-                            // streaming finished.
-                            let thinkingText = Text(displayContent)
-                                .font(.system(size: 13))
-                                .foregroundStyle(ChatColors.tertiaryText)
-                                .lineSpacing(3)
-                            Group {
-                                if isStreaming {
-                                    thinkingText
-                                } else {
-                                    thinkingText.textSelection(.enabled)
-                                }
-                            }
-                                .frame(maxWidth: .infinity, alignment: .leading)
-                                .padding(.horizontal, 12)
-                                .padding(.bottom, 10)
-                                .id("thinkingBottom")
-                        }
-                        // [T-thinking-expand-stuck-height] Report the body's
-                        // natural height so the list can grow the cell with it.
-                        .background(GeometryReader { g in
-                            Color.clear.preference(key: ThinkingBodyHeightKey.self, value: g.size.height)
-                        })
-                    }
-                    .frame(maxHeight: Self.bodyMaxHeight)
-                    .onPreferenceChange(ThinkingBodyHeightKey.self) { height in
-                        remeasureIfGrown(height)
-                    }
-                    // [T-thinking-scroll-followback GH#125] User-intent gate,
-                    // Android parity (ChatAssistantMessageUI.kt): mark
-                    // scrolled-away ONLY when a real finger drag moved the view
-                    // off the bottom — programmatic scrollTo offsets must not
-                    // set it, or follow would permanently disarm. Deployment
-                    // target is iOS 16 (no onScrollPhaseChange), so "real drag"
-                    // = a simultaneous DragGesture seen within the last 350ms.
-                    // A downward drag inside the box means "show me earlier
-                    // text" — that IS the scrolled-away intent, and unlike a
-                    // geometry probe it cannot be spoofed by our own
-                    // programmatic scrollTo (which fires no gesture). An
-                    // upward drag (heading back toward the tail) re-arms
-                    // following, as does the stream ending.
-                    .simultaneousGesture(
-                        DragGesture(minimumDistance: 6)
-                            .onEnded { value in
-                                lastThinkingDragAt = Date()
-                                if value.translation.height > 12 {
-                                    if !thinkingUserScrolledAway {
-                                        thinkingUserScrolledAway = true
-                                        frozenThinkingContent = displayContent
-                                        AppLogger(category: "ThinkPerf").info("[ThinkPerf] user scrolled away (dy=\(Int(value.translation.height))) — follow paused, content frozen at \(displayContent.count) chars")
-                                    }
-                                } else if value.translation.height < -12, thinkingUserScrolledAway {
-                                    thinkingUserScrolledAway = false
-                                    frozenThinkingContent = nil
-                                    AppLogger(category: "ThinkPerf").info("[ThinkPerf] user scrolled back (dy=\(Int(value.translation.height))) — following resumed")
-                                }
-                            }
-                    )
-                    // [T-thinking-stream-jank] Follow the tail at FLUSH pace
-                    // (content updates every 0.3s), not per token. The old
-                    // trigger was the per-delta contentUpdateSeq — with it
-                    // @Published, an expanded block re-ran body + an animated
-                    // scrollTo for every delta (~60-105/s measured); the flush
-                    // pace is ~3-4/s for the same visual result.
-                    .onChange(of: block.content.count) { len in
-                        guard isStreaming, !thinkingUserScrolledAway else { return }
-                        // [T-thinkperf-release-displaylink] Removed: this fired on
-                        // every content flush of a streaming thinking block, and
-                        // building the interpolated string cost more than the log
-                        // call. The two scroll-gesture lines above stay — they
-                        // fire once per user drag, not per flush.
-                        // Animated follow only for short content — animating a
-                        // long text's scroll re-lays-out every frame of the
-                        // 0.15s animation; a jump is one layout.
-                        if len > 3000 {
-                            proxy.scrollTo("thinkingBottom", anchor: .bottom)
-                        } else {
-                            withAnimation(.linear(duration: 0.15)) {
-                                proxy.scrollTo("thinkingBottom", anchor: .bottom)
-                            }
-                        }
-                    }
-                    .onChange(of: isStreaming) { streaming in
-                        if !streaming {
-                            thinkingUserScrolledAway = false
-                            frozenThinkingContent = nil
-                        }
-                    }
-                }
-            }
-        }
-        // [T-thinking-stream-jank] Hitch monitor runs while this block is
-        // EXPANDED — streaming or static. The refined report says the jank is
-        // tied to the expanded state itself (collapse instantly recovers), so
-        // the monitor must also capture expanded-static interactions (list
-        // scrolling, new messages arriving) to compare against collapsed.
-        .task(id: isExpanded.wrappedValue) {
-            if isExpanded.wrappedValue {
-                ThinkingHitchMonitor.shared.contentLenProvider = { [weak block] in
-                    block?.thinkingContentBuffer.count ?? -1
-                }
-                ThinkingHitchMonitor.shared.start(owner: block.id)
+        HStack(spacing: 7) {
+            if isStreaming {
+                ProgressView()
+                    .controlSize(.mini)
+                    .tint(tint)
             } else {
-                ThinkingHitchMonitor.shared.stop(owner: block.id)
+                Image(systemName: isDo ? "checkmark.circle.fill" : "sparkles")
+                    .font(.system(size: 12, weight: .semibold))
+                    .foregroundStyle(tint.opacity(0.85))
             }
+            Text(label)
+                .font(.system(size: 12.5, weight: .medium))
+                .foregroundStyle(isStreaming ? tint : ChatColors.secondaryText)
+                .opacity(isStreaming ? (pulse ? 1.0 : 0.65) : 0.9)
+                .id(label)
+                .transition(.opacity)
+            Spacer(minLength: 0)
         }
-        .onDisappear {
-            ThinkingHitchMonitor.shared.stop(owner: block.id)
-        }
-        .background(Color.blue.opacity(0.06))
-        .clipShape(RoundedRectangle(cornerRadius: 12))
-        .overlay(
-            RoundedRectangle(cornerRadius: 12)
-                .stroke(Color.blue.opacity(0.15), lineWidth: 0.5)
-        )
-        .task(id: block.id) {
-            // One-shot per-block auto-expand. Runs when this cell first hosts
-            // a given thinking block (block.id is stable across content
-            // updates) and only flips state if the user hasn't taken control.
-            // [T-thinking-auto-expand-toggle] Gated on the Appearance setting
-            // (default ON = historical behavior). When the user turned it off,
-            // new streaming thinking blocks stay collapsed; a manual tap still
-            // expands them (and sets thinkingUserToggled, so nothing here
-            // fights the user either way).
-            if ThinkingAutoExpand.isOn, isStreaming, !block.thinkingUserToggled, !block.isThinkingExpanded {
-                block.isThinkingExpanded = true
+        .padding(.horizontal, 12)
+        .padding(.vertical, 8)
+        .background(tint.opacity(isStreaming ? 0.08 : 0.05), in: Capsule())
+        .overlay(Capsule().stroke(tint.opacity(isStreaming ? 0.22 : 0.12), lineWidth: 0.7))
+        .environment(\.layoutDirection, JeffI18n.isRTL ? .rightToLeft : .leftToRight)
+        .task(id: isStreaming) {
+            guard isStreaming else { return }
+            stageIdx = 0
+            withAnimation(.easeInOut(duration: 0.9).repeatForever(autoreverses: true)) {
+                pulse = true
             }
-        }
-        .onChange(of: isStreaming) { streaming in
-            // Auto-collapse when streaming for THIS block ends, but only if
-            // the user hasn't manually toggled it. Without the user-touched
-            // gate, the streaming-end transition stomped a tap the user did
-            // on an earlier thinking block while a later one was still live.
-            if !streaming, !block.thinkingUserToggled {
-                AppLogger(category: "ThinkingCollapse").info("[ThinkingCollapse] auto-collapse block=\(block.id.uuidString.prefix(8)) streaming→false userToggled=false contentLen=\(block.content.count)")
-                block.isThinkingExpanded = false
-                // [T-ios-thinking-autocollapse-no-post] Post the invalidation
-                // HERE rather than relying on the `.onChange(of:)` below.
-                //
-                // Field evidence (2026-08-13 device log): `auto-collapse` fired
-                // 6 times while `[ThinkingCollapse] post` fired 0 times. The
-                // observer never ran, because this write happens inside another
-                // `onChange` handler in the same view update — SwiftUI compares
-                // `isThinkingExpanded` before and after that update as a whole,
-                // and the write is not observed as a transition. A manual tap is
-                // its own update, which is why tapping to collapse always worked
-                // and only the stream-end auto-collapse left a gap.
-                //
-                // Without the post, `SelfSizingCell`'s width-keyed dedup keeps
-                // answering with the EXPANDED height (the cache the
-                // `.thinkingBlockToggled` receiver exists to clear), so the pill
-                // draws collapsed inside a frame still sized for the expanded
-                // body — the blank strip under the first thinking block.
-                //
-                // Posting from both places is safe: the receiver only clears
-                // caches and reconfigures, and a duplicate notification
-                // re-measures to the same height.
-                NotificationCenter.default.post(name: .thinkingBlockToggled,
-                                                object: block.id)
-            } else if !streaming {
-                AppLogger(category: "ThinkingCollapse").info("[ThinkingCollapse] stream-end-skip block=\(block.id.uuidString.prefix(8)) userToggled=\(block.thinkingUserToggled) currentlyExpanded=\(block.isThinkingExpanded)")
+            while !Task.isCancelled {
+                try? await Task.sleep(nanoseconds: 2_600_000_000)
+                guard !Task.isCancelled else { break }
+                withAnimation(.easeInOut(duration: 0.35)) {
+                    stageIdx = (stageIdx + 1) % max(1, stages.count)
+                }
             }
-        }
-        .onChange(of: block.isThinkingExpanded) { newValue in
-            // [T-thinking-expand-stuck-height] A fresh expansion re-arms the
-            // growth reporting below.
-            if !newValue { lastReportedBodyHeight = 0 }
-            // Single source of truth for cell-height invalidation: fires
-            // for BOTH manual taps and the stream-end auto-collapse path
-            // above. Previously only the tap gesture posted this, so when
-            // a long thinking block auto-collapsed at stream end, the
-            // UICollectionView kept the expanded cell height (~300pt) and
-            // rendered a tall empty gap below the pill — see 2026-05-17
-            // screenshot bug.
-            AppLogger(category: "ThinkingCollapse").info("[ThinkingCollapse] post block=\(block.id.uuidString.prefix(8)) expanded=\(newValue) userToggled=\(block.thinkingUserToggled) streaming=\(isStreaming)")
-            NotificationCenter.default.post(name: .thinkingBlockToggled,
-                                            object: block.id)
         }
     }
 }
+
 
 extension ThinkingBlockView {
     /// [T-thinking-expand-stuck-height] Grow the list cell with a STREAMING,
@@ -1292,48 +1034,60 @@ private struct ThinkingBodyHeightKey: PreferenceKey {
 // MARK: - Typing Indicator
 
 struct TypingIndicator: View {
+    @ObservedObject private var modeMgr = JeffModeManager.shared
     @State private var dotOffsets: [Bool] = [false, false, false]
-    /// Live Soul name so the indicator reads "<custom name> is thinking…" when
-    /// the user has renamed the assistant in Soul settings. Updates via
-    /// `.soulMdChanged` Notification — same wiring used by `AssistantSoulName`.
-    @State private var soulName: String = {
-        let n = SoulStore.cachedMetadata.name.trimmingCharacters(in: .whitespacesAndNewlines)
-        return n.isEmpty ? "JeffLab" : n
-    }()
+    @State private var stageIdx: Int = 0
 
     var body: some View {
-        // The thinking-level badge that used to trail this indicator was
-        // removed — the nav-bar title (AIChatView.thinkingLevelBadge) is now
-        // the single place that shows and changes the thinking level, so a
-        // duplicate here was redundant. ThinkingLevelSheetView is unchanged;
-        // it's still presented from the nav-bar badge.
-        HStack(spacing: 0) {
-            Text("\(soulName) is thinking")
-            ForEach(0..<3, id: \.self) { i in
-                Text(".")
-                    .offset(y: dotOffsets[i] ? -3 : 1)
+        let isDo = modeMgr.isDoMode
+        let stages = JeffI18n.thinkingStages(isDo: isDo)
+        let label = stages[stageIdx % stages.count]
+        let tint: Color = isDo ? Color.cyan : ChatColors.tertiaryText
+
+        HStack(spacing: 5) {
+            Image(systemName: isDo ? "sparkles" : "circle.hexagongrid.fill")
+                .font(.system(size: 12, weight: .semibold))
+                .foregroundStyle(isDo ? Color.cyan : Color.blue.opacity(0.8))
+            HStack(spacing: 0) {
+                Text(label)
+                    .id(label)
+                    .transition(.opacity)
+                ForEach(0..<3, id: \.self) { i in
+                    Text(".")
+                        .offset(y: dotOffsets[i] ? -2.5 : 0.5)
+                }
             }
+            .font(.system(size: 14, weight: .medium))
+            .foregroundStyle(tint)
         }
-        .onReceive(NotificationCenter.default.publisher(for: .soulMdChanged)) { _ in
-            let n = SoulStore.cachedMetadata.name.trimmingCharacters(in: .whitespacesAndNewlines)
-            soulName = n.isEmpty ? "JeffLab" : n
-        }
-        .font(.system(size: 15, weight: .medium))
-        .foregroundStyle(ChatColors.tertiaryText)
-        .padding(.top, 0)
+        .padding(.horizontal, 11)
+        .padding(.vertical, 6)
+        .background((isDo ? Color.cyan : Color.primary).opacity(0.06), in: Capsule())
+        .environment(\.layoutDirection, JeffI18n.isRTL ? .rightToLeft : .leftToRight)
         .onAppear {
             for i in 0..<3 {
                 withAnimation(
-                    .easeInOut(duration: 0.4)
+                    .easeInOut(duration: 0.42)
                         .repeatForever(autoreverses: true)
-                        .delay(Double(i) * 0.15)
+                        .delay(Double(i) * 0.14)
                 ) {
                     dotOffsets[i] = true
                 }
             }
         }
+        .task {
+            stageIdx = 0
+            while !Task.isCancelled {
+                try? await Task.sleep(nanoseconds: 2_600_000_000)
+                guard !Task.isCancelled else { break }
+                withAnimation(.easeInOut(duration: 0.3)) {
+                    stageIdx = (stageIdx + 1) % max(1, stages.count)
+                }
+            }
+        }
     }
 }
+
 
 // MARK: - Thinking Level Sheet
 

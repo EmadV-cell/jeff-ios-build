@@ -49,14 +49,10 @@ struct SettingsSheet: View {
 
     private var jeffAccountSubtitle: String {
         guard jeffAuth.authenticated else {
-            return JeffL10n.t("Sign in to Jeff Lab", fa: "ورود به حساب Jeff Lab")
+            return JeffI18n.pick(en: "Sign in to Jeff Lab", fa: "ورود به حساب Jeff Lab")
         }
         let email = jeffAuth.user?.email ?? ""
-        let who = email.isEmpty ? (jeffAuth.user?.name ?? "Jeff") : email
-        if let w = jeffAuth.wallet {
-            return "\(who) · \(JeffL10n.formatBalance(w))"
-        }
-        return who
+        return email.isEmpty ? (jeffAuth.user?.name ?? "Jeff") : email
     }
 
     var body: some View {
@@ -70,8 +66,8 @@ struct SettingsSheet: View {
                             Image(systemName: "person.crop.circle.fill")
                                 .font(.system(size: 13))
                                 .foregroundStyle(.white)
-                                .frame(width: 24, height: 24)
-                                .background(.blue, in: Circle())
+                                .frame(width: 28, height: 28)
+                                .background(Color.cyan.opacity(0.9), in: RoundedRectangle(cornerRadius: 8))
                             VStack(alignment: .leading, spacing: 2) {
                                 Text(JeffL10n.t("Jeff Account", fa: "حساب کاربری Jeff"))
                                     .foregroundStyle(.primary)
@@ -86,15 +82,15 @@ struct SettingsSheet: View {
                         JeffChargeAccountView()
                     } label: {
                         HStack(spacing: 12) {
-                            Image(systemName: "creditcard.fill")
-                                .font(.system(size: 12))
+                            Image(systemName: "sparkles")
+                                .font(.system(size: 13, weight: .semibold))
                                 .foregroundStyle(.white)
-                                .frame(width: 24, height: 24)
-                                .background(.green, in: Circle())
+                                .frame(width: 28, height: 28)
+                                .background(LinearGradient(colors: [.cyan, .blue], startPoint: .topLeading, endPoint: .bottomTrailing), in: RoundedRectangle(cornerRadius: 8))
                             VStack(alignment: .leading, spacing: 2) {
-                                Text(JeffL10n.t("Charge Your Account", fa: "شارژ حساب کاربری"))
+                                Text(JeffI18n.t("subscription"))
                                     .foregroundStyle(.primary)
-                                Text(JeffL10n.t("Top up 3-year wallet & view usage chart", fa: "شارژ کیف پول ۳ ساله و نمودار مصرف"))
+                                Text(JeffI18n.t("subscription_sub"))
                                     .font(.caption)
                                     .foregroundStyle(.secondary)
                                     .lineLimit(1)
@@ -104,7 +100,7 @@ struct SettingsSheet: View {
                 } header: {
                     Text(JeffL10n.t("Jeff Account & Usage", fa: "حساب کاربری و مصرف"))
                 } footer: {
-                    Text(JeffL10n.t("Your Jeff Lab account, wallet balance, and token usage.", fa: "مدیریت حساب کاربری Jeff Lab، موجودی کیف پول و آمار مصرف."))
+                    Text(JeffI18n.t("account_footer"))
                 }
 
                 Section("Appearance") {

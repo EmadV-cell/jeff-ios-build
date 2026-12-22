@@ -1051,7 +1051,7 @@ fun SessionListScreen(
                         // Shell menu (matching iOS trailing shell button: Terminal, Rootfs, Browser)
                         Box {
                             IconButton(onClick = { showOverflowMenu = true }) {
-                                Icon(Icons.Outlined.Terminal, contentDescription = stringResource(R.string.sessionlist_shell))
+                                Icon(Icons.Outlined.Language, contentDescription = stringResource(R.string.sessionlist_open_browser))
                             }
                             JeffLabMenu(
                                 expanded = showOverflowMenu,
@@ -1071,8 +1071,6 @@ fun SessionListScreen(
                                     )
                                     JeffLabMenuDivider()
                                 }
-                                // Shell Terminal & Rootfs hidden behind the scenes
-                                JeffLabMenuDivider()
                                 DropdownMenuItem(
                                     text = { Text(stringResource(R.string.sessionlist_open_browser)) },
                                     onClick = {

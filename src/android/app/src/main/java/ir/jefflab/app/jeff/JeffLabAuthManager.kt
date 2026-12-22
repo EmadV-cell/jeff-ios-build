@@ -693,7 +693,7 @@ object JeffLabAuthManager {
                 JeffRemoteModel("jeff-4.0-ultra", "Jeff 4.0 Ultra", contextLength = 1_048_576, maxOutputTokens = 128_000),
             )
         }
-        return byId.values.toList()
+        return byId.values.sortedBy { ir.jefflab.app.ui.jeff.jeffModelRank(it.id) }
     }
 
     private suspend fun provisionLockedJeffProvider(
@@ -823,38 +823,6 @@ object JeffLabAuthManager {
         }
     }
 
-    suspend fun createTopUpPaymentUrl(context: Context, amountToman: Long): Result<String> =
-        withContext(Dispatchers.IO) {
-            val token = getSessionToken(context)
-            if (token.isBlank()) return@withContext Result.failure(IllegalStateException("ابتدا وارد حساب شوید."))
-            try {
-                val payload = JSONObject()
-                    .put("amount_toman", amountToman)
-                    .put("source", "chat")
-                    .toString()
-
-                val req = Request.Builder()
-                    .url("$JEFF_SITE_ORIGIN/api/v1/payment/create")
-                    .header("Authorization", "Bearer $token")
-                    .header("Accept", "application/json")
-                    .post(payload.toRequestBody(JSON_MEDIA))
-                    .build()
-
-                http.newCall(req).execute().use { resp ->
-                    val raw = resp.body?.string().orEmpty()
-                    val obj = runCatching { JSONObject(raw) }.getOrNull() ?: JSONObject()
-                    val payUrl = obj.optString("payment_url", "").trim()
-                    if (resp.isSuccessful && obj.optBoolean("ok", false) && payUrl.isNotBlank()) {
-                        Result.success(payUrl)
-                    } else {
-                        Result.failure(IllegalStateException(obj.optString("detail", "خطا در ایجاد صورت‌حساب بانکی.")))
-                    }
-                }
-            } catch (_: Throwable) {
-                Result.failure(IllegalStateException("خطا در اتصال به درگاه پرداخت."))
-            }
-        }
-
     fun getPendingPaymentOrderId(context: Context): String =
         prefs(context).getString(KEY_PENDING_PAYMENT_ORDER, "").orEmpty().trim()
 
@@ -879,164 +847,6 @@ object JeffLabAuthManager {
         val host = uri.host?.lowercase().orEmpty()
         val path = uri.path.orEmpty()
         return scheme == "https" && host == "jefflab.ir" && path.startsWith("/jeff-pay/")
-    }
-
-    suspend fun fetchPricingQuote(
-        context: Context,
-        toman: Long? = null,
-        usd: Double? = null,
-        lang: String = "en",
-    ): Result<JeffPricingQuote> = withContext(Dispatchers.IO) {
-        try {
-            val normLang = if (lang.lowercase().startsWith("fa")) "fa" else "en"
-            val qs = buildList {
-                if (toman != null && toman > 0L) add("toman=$toman")
-                else if (usd != null && usd > 0.0) add("usd=$usd")
-                add("lang=$normLang")
-                add("_t=${System.currentTimeMillis()}")
-            }.joinToString("&")
-            val reqBuilder = Request.Builder()
-                .url("$JEFF_SITE_ORIGIN/api/v1/pricing/quote?$qs")
-                .header("Accept", "application/json")
-                .header("Cache-Control", "no-store")
-                .get()
-            val token = getSessionToken(context)
-            if (token.isNotBlank()) {
-                reqBuilder.header("Authorization", "Bearer $token")
-            }
-            http.newCall(reqBuilder.build()).execute().use { resp ->
-                val raw = resp.body?.string().orEmpty()
-                val obj = runCatching { JSONObject(raw) }.getOrNull() ?: JSONObject()
-                if (!resp.isSuccessful || !obj.optBoolean("ok", false)) {
-                    return@withContext Result.failure(
-                        IllegalStateException(obj.optString("detail", "خطا در دریافت قیمت‌های زنده.")),
-                    )
-                }
-                val limits = obj.optJSONObject("limits") ?: JSONObject()
-                val presetsObj = obj.optJSONObject("presets") ?: JSONObject()
-                val quoteObj = obj.optJSONObject("quote") ?: JSONObject()
-                val capsObj = obj.optJSONObject("capacities") ?: JSONObject()
-                val tierObj = capsObj.optJSONObject("unlocked_tier") ?: JSONObject()
-
-                val plansArr = obj.optJSONArray("subscription_plans") ?: JSONArray()
-                val plans = mutableListOf<JeffPricingPlan>()
-                for (i in 0 until plansArr.length()) {
-                    val p = plansArr.optJSONObject(i) ?: continue
-                    val est = p.optJSONObject("estimates") ?: JSONObject()
-                    plans.add(
-                        JeffPricingPlan(
-                            planKey = p.optString("plan_key", ""),
-                            usd = p.optInt("usd", 0),
-                            concurrency = p.optInt("concurrency", 1),
-                            isPopular = p.optBoolean("is_popular", false),
-                            validityLabel = p.optString("validity_label", ""),
-                            subtotalToman = p.optLong("subtotal_toman", 0L),
-                            taxToman = p.optLong("tax_toman", 0L),
-                            payableToman = p.optLong("payable_toman", 0L),
-                            clearMessages = est.optInt("clear_messages", 0),
-                            deepTasks = est.optInt("deep_tasks", 0),
-                            maxAnalyses = est.optInt("max_analyses", 0),
-                        ),
-                    )
-                }
-
-                val capArr = capsObj.optJSONArray("models_list") ?: JSONArray()
-                val caps = mutableListOf<JeffModelCapacity>()
-                for (i in 0 until capArr.length()) {
-                    val m = capArr.optJSONObject(i) ?: continue
-                    caps.add(
-                        JeffModelCapacity(
-                            modelKey = m.optString("model_key", ""),
-                            displayName = m.optString("display_name", m.optString("model_key", "")),
-                            badge = m.optString("badge", ""),
-                            estimatedCount = m.optInt("estimated_count", 0),
-                            shortUnit = m.optString("short_unit", ""),
-                            description = m.optString("description", ""),
-                        ),
-                    )
-                }
-
-                Result.success(
-                    JeffPricingQuote(
-                        minToman = limits.optLong("min_toman", 275_000L),
-                        maxToman = limits.optLong("max_toman", 500_000_000L),
-                        subtotalToman = quoteObj.optLong("subtotal_toman", quoteObj.optLong("input_toman", 0L)),
-                        creditedToman = quoteObj.optLong("credited_toman", quoteObj.optLong("subtotal_toman", 0L)),
-                        taxToman = quoteObj.optLong("tax_toman", 0L),
-                        payableToman = quoteObj.optLong("payable_toman", 0L),
-                        validityLabel = quoteObj.optString("validity_label", ""),
-                        unlockedTierName = tierObj.optString("tier_name", ""),
-                        unlockedConcurrency = tierObj.optInt("allowed_concurrency", 1),
-                        presetMin3 = presetsObj.optLong("min_3_usd_toman", 0L),
-                        presetStarter5 = presetsObj.optLong("starter_5_usd_toman", 0L),
-                        presetPro15 = presetsObj.optLong("pro_15_usd_toman", 0L),
-                        presetCustom25 = presetsObj.optLong("custom_25_usd_toman", 0L),
-                        presetSuper35 = presetsObj.optLong("super_35_usd_toman", 0L),
-                        presetUltra70 = presetsObj.optLong("ultra_70_usd_toman", 0L),
-                        plans = plans,
-                        capacities = caps,
-                    ),
-                )
-            }
-        } catch (e: Throwable) {
-            Result.failure(IllegalStateException(classifyThrowable(e).second))
-        }
-    }
-
-    suspend fun createAppPaymentOrder(
-        context: Context,
-        planKey: String? = null,
-        amountToman: Long? = null,
-        idempotencyKey: String = UUID.randomUUID().toString(),
-    ): Result<JeffPaymentOrderResult> = withContext(Dispatchers.IO) {
-        val token = getSessionToken(context)
-        if (token.isBlank()) {
-            return@withContext Result.failure(IllegalStateException("ابتدا وارد حساب کاربری شوید."))
-        }
-        try {
-            val payload = JSONObject()
-                .put("source", "app")
-                .put("return_origin", "ir.jefflab.app://payment/callback")
-                .put("idempotency_key", idempotencyKey)
-            if (!planKey.isNullOrBlank()) {
-                payload.put("plan_key", planKey.trim().lowercase())
-            } else if (amountToman != null && amountToman > 0L) {
-                payload.put("amount_toman", amountToman)
-            } else {
-                return@withContext Result.failure(IllegalStateException("مبلغ یا بسته معتبر انتخاب نشده است."))
-            }
-
-            val req = Request.Builder()
-                .url("$JEFF_SITE_ORIGIN/api/v1/payment/create")
-                .header("Authorization", "Bearer $token")
-                .header("Accept", "application/json")
-                .post(payload.toString().toRequestBody(JSON_MEDIA))
-                .build()
-
-            http.newCall(req).execute().use { resp ->
-                val raw = resp.body?.string().orEmpty()
-                val obj = runCatching { JSONObject(raw) }.getOrNull() ?: JSONObject()
-                val payUrl = obj.optString("payment_url", "").trim()
-                val orderId = obj.optString("order_id", "").trim()
-                if (!resp.isSuccessful || !obj.optBoolean("ok", false) || orderId.isBlank() || !isSafeJeffPaymentUrl(payUrl)) {
-                    val msg = obj.optString("detail", "خطا در ایجاد صورت‌حساب امن بانکی.")
-                    return@withContext Result.failure(IllegalStateException(msg))
-                }
-                setPendingPaymentOrderId(context, orderId)
-                Result.success(
-                    JeffPaymentOrderResult(
-                        orderId = orderId,
-                        paymentUrl = payUrl,
-                        subtotalToman = obj.optLong("subtotal_toman", 0L),
-                        taxToman = obj.optLong("tax_toman", 0L),
-                        amountToman = obj.optLong("amount_toman", 0L),
-                        expiresAt = obj.optLong("expires_at", 0L),
-                    ),
-                )
-            }
-        } catch (e: Throwable) {
-            Result.failure(IllegalStateException(classifyThrowable(e).second))
-        }
     }
 
     suspend fun checkPaymentStatus(
@@ -1476,34 +1286,6 @@ object JeffLabAuthManager {
         }
     }
 
-    suspend fun setBillingMode(context: Context, mode: String): Result<String> = withContext(Dispatchers.IO) {
-        val token = getSessionToken(context)
-        if (token.isBlank()) return@withContext Result.failure(IllegalStateException("ابتدا وارد حساب کاربری شوید."))
-        val target = if (mode.lowercase() == "payg") "payg" else "subscription"
-        try {
-            val payload = JSONObject().put("billing_mode", target).toString()
-            val req = Request.Builder()
-                .url("$JEFF_SITE_ORIGIN/api/v1/subscription/billing-mode")
-                .header("Authorization", "Bearer $token")
-                .header("Accept", "application/json")
-                .post(payload.toRequestBody(JSON_MEDIA))
-                .build()
-            http.newCall(req).execute().use { resp ->
-                val raw = resp.body?.string().orEmpty()
-                val obj = runCatching { JSONObject(raw) }.getOrNull() ?: JSONObject()
-                if (!resp.isSuccessful || !obj.optBoolean("ok", false)) {
-                    return@withContext Result.failure(IllegalStateException(obj.optString("detail", "Unable to switch billing mode.")))
-                }
-                _state.value.subscription?.let { cur ->
-                    _state.value = _state.value.copy(subscription = cur.copy(billingMode = target))
-                }
-                Result.success(target)
-            }
-        } catch (e: Throwable) {
-            Result.failure(IllegalStateException(classifyThrowable(e).second))
-        }
-    }
-
     suspend fun logout(context: Context, providerRepository: ProviderRepository?) = withContext(Dispatchers.IO) {
         val token = getSessionToken(context)
         if (token.isNotBlank()) {
@@ -1529,49 +1311,6 @@ object JeffLabAuthManager {
         )
     }
 }
-
-data class JeffPricingPlan(
-    val planKey: String,
-    val usd: Int,
-    val concurrency: Int,
-    val isPopular: Boolean,
-    val validityLabel: String,
-    val subtotalToman: Long,
-    val taxToman: Long,
-    val payableToman: Long,
-    val clearMessages: Int,
-    val deepTasks: Int,
-    val maxAnalyses: Int,
-)
-
-data class JeffModelCapacity(
-    val modelKey: String,
-    val displayName: String,
-    val badge: String,
-    val estimatedCount: Int,
-    val shortUnit: String,
-    val description: String,
-)
-
-data class JeffPricingQuote(
-    val minToman: Long,
-    val maxToman: Long,
-    val subtotalToman: Long,
-    val creditedToman: Long,
-    val taxToman: Long,
-    val payableToman: Long,
-    val validityLabel: String,
-    val unlockedTierName: String,
-    val unlockedConcurrency: Int,
-    val presetMin3: Long,
-    val presetStarter5: Long,
-    val presetPro15: Long,
-    val presetCustom25: Long,
-    val presetSuper35: Long,
-    val presetUltra70: Long,
-    val plans: List<JeffPricingPlan>,
-    val capacities: List<JeffModelCapacity>,
-)
 
 data class JeffPaymentOrderResult(
     val orderId: String,

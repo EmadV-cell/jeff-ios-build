@@ -1113,13 +1113,49 @@ struct AIChatView: View {
                 JeffChargeAccountView(showCloseButton: true)
             }
         }
-        .sheet(isPresented: $showModelPicker) {
-            NavigationStack {
-                SessionModelPicker(sessionId: vm.sessionId) {
-                    await vm.ensureSessionReturningId()
+        .overlay {
+            if showModelPicker {
+                let entries = configStore.modelEntries.filter { !$0.isHidden }
+                let activeId = vm.resolveCurrentEntry()?.model.id ?? vm.selectedModel.id
+                JeffModelPopupOverlay(
+                    isPresented: $showModelPicker,
+                    currentModelId: activeId,
+                    entries: entries
+                ) { entry in
+                    withAnimation(.spring(response: 0.28, dampingFraction: 0.86)) {
+                        vm.selectedModel = entry.model
+                    }
+                    if let sid = vm.sessionId {
+                        let existing = configStore.binding(for: sid)
+                        let binding = SessionModelBinding(
+                            sessionId: sid,
+                            primarySource: .directEntry(modelEntryId: entry.id),
+                            subModelSource: existing?.subModelSource
+                        )
+                        configStore.setBinding(binding, for: sid)
+                        NotificationCenter.default.post(name: .sessionModelBindingChanged, object: nil, userInfo: ["sessionId": sid])
+                        Task { await ChatStore.shared.updateSessionModelId(sid, modelId: entry.model.id) }
+                    } else {
+                        Task {
+                            if let sid = await vm.ensureSessionReturningId() {
+                                let existing = configStore.binding(for: sid)
+                                let binding = SessionModelBinding(
+                                    sessionId: sid,
+                                    primarySource: .directEntry(modelEntryId: entry.id),
+                                    subModelSource: existing?.subModelSource
+                                )
+                                configStore.setBinding(binding, for: sid)
+                                NotificationCenter.default.post(name: .sessionModelBindingChanged, object: nil, userInfo: ["sessionId": sid])
+                                await ChatStore.shared.updateSessionModelId(sid, modelId: entry.model.id)
+                            }
+                        }
+                    }
                 }
+                .zIndex(999)
             }
-            .presentationDetents([.large])
+        }
+        .onReceive(NotificationCenter.default.publisher(for: .jeffOpenSubscriptionSheet)) { _ in
+            showJeffChargeSheet = true
         }
         .sheet(isPresented: $showTokenUsage) {
             TokenUsageSheet(vm: cached.vm)

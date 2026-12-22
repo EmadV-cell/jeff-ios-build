@@ -368,7 +368,7 @@ enum HelperAccent {
     /// ToolLiveSheet.toolIcon uses for the parent's own blocks.
     static func symbol(forTool name: String) -> String {
         switch name {
-        case "shell_execute": return "terminal"
+        case "shell_execute": return "cpu"
         case "file_read", "read_file": return "doc.text"
         case "file_write", "write_file": return "doc.text.fill"
         case "file_edit", "edit_file": return "square.and.pencil"

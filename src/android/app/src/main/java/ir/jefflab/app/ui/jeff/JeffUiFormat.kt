@@ -1,21 +1,401 @@
 package ir.jefflab.app.ui.jeff
 
 import android.content.Context
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.AutoAwesome
+import androidx.compose.material.icons.filled.Bolt
+import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Memory
+import androidx.compose.material.icons.filled.WorkspacePremium
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.LayoutDirection
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import ir.jefflab.app.R
-import ir.jefflab.app.jeff.JeffWalletInfo
-import java.text.NumberFormat
+import ir.jefflab.app.data.model.ModelEntry
 import java.util.Locale
 
-internal fun isPersianLocale(context: Context): Boolean {
-    val lang = context.resources.configuration.locales[0]?.language?.lowercase().orEmpty()
-    return lang == "fa"
+internal fun isPersianLocale(context: Context): Boolean = JeffI18n.isPersian(context)
+
+object JeffI18n {
+    fun langCode(context: Context): String {
+        val loc = context.resources.configuration.locales[0] ?: Locale.getDefault()
+        return loc.language.lowercase(Locale.ROOT)
+    }
+
+    fun isPersian(context: Context): Boolean = langCode(context) == "fa"
+    fun isRTL(context: Context): Boolean = langCode(context).let { it == "fa" || it == "ar" }
+
+    fun pick(
+        context: Context,
+        en: String,
+        fa: String,
+        ar: String? = null,
+        tr: String? = null,
+        ru: String? = null,
+        de: String? = null,
+        fr: String? = null,
+        es: String? = null,
+        zh: String? = null,
+        ja: String? = null,
+        ko: String? = null,
+    ): String = when (langCode(context)) {
+        "fa" -> fa
+        "ar" -> ar ?: en
+        "tr" -> tr ?: en
+        "ru" -> ru ?: en
+        "de" -> de ?: en
+        "fr" -> fr ?: en
+        "es" -> es ?: en
+        "zh" -> zh ?: en
+        "ja" -> ja ?: en
+        "ko" -> ko ?: en
+        else -> en
+    }
+
+    fun t(context: Context, key: String): String = when (key) {
+        "subscription" -> pick(context, "Subscription", "اشتراک", "الاشتراك", "Abonelik", "Подписка", "Abonnement", "Abonnement", "Suscripción", "订阅", "サブスクリプション", "구독")
+        "subscription_sub" -> pick(context, "Plans, limits & usage analytics", "پلن‌ها، سهمیه و آمار مصرف", "الخطط والحدود والاستخدام", "Planlar, limitler ve kullanım", "Тарифы, лимиты и статистика", "Pläne, Limits & Nutzung", "Forfaits, limites et usage", "Planes, límites y uso", "方案、额度与用量", "プラン・上限・利用状況", "요금제, 한도 및 사용량")
+        "account_footer" -> pick(context, "Manage your Jeff Lab account, active plan, and usage analytics.", "مدیریت حساب کاربری Jeff Lab، پلن فعال و آمار مصرف.", "إدارة حساب Jeff Lab واشتراكك النشط وتحليلات الاستخدام.", "Jeff Lab hesabınızı, aktif planınızı ve kullanım istatistiklerinizi yönetin.", "Управление аккаунтом Jeff Lab, тарифом и статистикой.")
+        "upgrade" -> pick(context, "Upgrade", "ارتقا", "ترقية", "Yükselt", "Улучшить", "Upgrade", "Mettre à niveau", "Mejorar", "升级", "アップグレード", "업그레이드")
+        "current_plan" -> pick(context, "Current Plan", "پلن فعلی", "الخطة الحالية", "Mevcut Plan", "Текущий тариф", "Aktueller Plan", "Forfait actuel", "Plan actual", "当前方案", "現在のプラン", "현재 요금제")
+        "plans_tab" -> pick(context, "Plans", "پلن‌ها", "الخطط", "Planlar", "Тарифы", "Pläne", "Forfaits", "Planes", "方案", "プラン", "요금제")
+        "usage_tab" -> pick(context, "Usage", "مصرف", "الاستخدام", "Kullanım", "Расход", "Nutzung", "Usage", "Uso", "用量", "利用状況", "사용량")
+        "history_tab" -> pick(context, "History", "سوابق", "السجل", "Geçmiş", "История", "Verlauf", "Historique", "Historial", "记录", "履歴", "내역")
+        "plan_badge" -> pick(context, "Plan", "اشتراک", "خطة", "Plan", "Тариф", "Plan", "Forfait", "Plan", "订阅", "プラン", "플랜")
+        "active" -> pick(context, "Active", "فعال", "نشط", "Aktif", "Активен", "Aktiv", "Actif", "Activo", "生效中", "有効", "활성")
+        "available_platforms" -> pick(context, "Available on iOS, Android & Desktop", "در دسترس روی iOS، اندروید و دسکتاپ", "متوفر على iOS و Android وسطح المكتب", "iOS, Android ve Masaüstünde kullanılabilir", "Доступно на iOS, Android и ПК", "Verfügbar für iOS, Android & Desktop", "Disponible sur iOS, Android et bureau", "Disponible en iOS, Android y escritorio", "支持 iOS、Android 与桌面端", "iOS・Android・デスクトップ対応", "iOS, Android 및 데스크톱 지원")
+        "choose_model" -> pick(context, "Choose Model", "انتخاب مدل", "اختر النموذج", "Model Seç", "Выбор модели", "Modell wählen", "Choisir un modèle", "Elegir modelo", "选择模型", "モデルを選択", "모델 선택")
+        "mode_chat" -> pick(context, "Chat", "چت", "دردشة", "Sohbet", "Чат", "Chat", "Chat", "Chat", "对话", "チャット", "채팅")
+        "mode_do" -> pick(context, "Do", "انجام", "تنفيذ", "Yap", "Действие", "Ausführen", "Agir", "Hacer", "执行", "実行", "실행")
+        "mode_chat_full" -> pick(context, "Chat Mode", "حالت چت", "وضع الدردشة", "Sohbet Modu", "Режим чата", "Chat-Modus", "Mode Chat", "Modo Chat", "对话模式", "チャットモード", "채팅 모드")
+        "mode_do_full" -> pick(context, "Do Mode", "حالت انجام", "وضع التنفيذ", "İşlem Modu", "Режим действий", "Aktionsmodus", "Mode Action", "Modo Acción", "执行模式", "実行モード", "실행 모드")
+        "retry" -> pick(context, "Retry", "تلاش مجدد", "إعادة المحاولة", "Tekrar dene", "Повторить", "Erneut", "Réessayer", "Reintentar", "重试", "再試行", "다시 시도")
+        "err_limit" -> pick(context, "You've reached your plan limit. Upgrade your plan to continue.", "سقف سهمیه پلن شما به پایان رسیده است. برای ادامه، اشتراک خود را ارتقا دهید.", "لقد وصلت إلى حد خطتك. قم بالترقية للمتابعة.", "Plan limitinize ulaştınız. Devam etmek için planınızı yükseltin.", "Лимит тарифа исчерпан. Улучшите план, чтобы продолжить.", "Planlimit erreicht. Upgrade deinen Plan, um fortzufahren.", "Limite du forfait atteinte. Mettez à niveau pour continuer.", "Alcanzaste el límite de tu plan. Mejora tu plan para continuar.", "已达到当前方案上限，请升级方案以继续使用。", "プランの上限に達しました。続けるにはアップグレードしてください。", "요금제 한도에 도달했습니다. 계속하려면 업그레이드하세요.")
+        "err_rate" -> pick(context, "Too many requests right now. Please wait a moment and retry.", "تعداد درخواست‌ها زیاد است. چند لحظه صبر کنید و دوباره امتحان کنید.", "طلبات كثيرة جداً حالياً. انتظر لحظة وأعد المحاولة.", "Şu anda çok fazla istek var. Biraz bekleyip tekrar deneyin.", "Слишком много запросов. Подождите немного и повторите.", "Zu viele Anfragen. Bitte kurz warten.", "Trop de requêtes. Patientez un instant.", "Demasiadas solicitudes. Espera un momento.", "请求过于频繁，请稍后重试。", "リクエストが多すぎます。少し待って再試行してください。", "요청이 너무 많습니다. 잠시 후 다시 시도하세요.")
+        "err_network" -> pick(context, "Connection interrupted. Check your internet and try again.", "اتصال اینترنت برقرار نیست یا قطع شد. شبکه را بررسی و دوباره تلاش کنید.", "انقطع الاتصال. تحقق من الإنترنت وأعد المحاولة.", "Bağlantı kesildi. İnternetinizi kontrol edip tekrar deneyin.", "Соединение прервано. Проверьте интернет и повторите.", "Verbindung unterbrochen. Bitte Internet prüfen.", "Connexion interrompue. Vérifiez votre réseau.", "Conexión interrumpida. Revisa tu internet.", "网络连接中断，请检查网络后重试。", "接続が中断されました。ネット環境を確認してください。", "연결이 끊어졌습니다. 인터넷을 확인하세요.")
+        "err_auth" -> pick(context, "Your session expired. Please sign in again to continue.", "نشست کاربری شما منقضی شده است. لطفاً دوباره وارد شوید.", "انتهت جلستك. يرجى تسجيل الدخول مرة أخرى.", "Oturumunuz sona erdi. Tekrar giriş yapın.", "Сессия истекла. Войдите снова.", "Sitzung abgelaufen. Bitte erneut anmelden.", "Session expirée. Veuillez vous reconnecter.", "Tu sesión expiró. Vuelve a iniciar sesión.", "登录已过期，请重新登录。", "セッション切れです。再ログインしてください。", "세션이 만료되었습니다. 다시 로그인하세요.")
+        "err_server" -> pick(context, "Jeff is temporarily busy. Please try again shortly.", "سرور Jeff موقتاً شلوغ است. چند لحظه دیگر دوباره تلاش کنید.", "خادم Jeff مشغول مؤقتاً. حاول بعد قليل.", "Jeff geçici olarak meşgul. Kısa süre sonra tekrar deneyin.", "Сервер Jeff временно занят. Повторите позже.", "Jeff ist vorübergehend ausgelastet.", "Jeff est temporairement occupé.", "Jeff está ocupado temporalmente.", "Jeff 服务暂时繁忙，请稍后再试。", "Jeffは一時的に混み合っています。", "Jeff 서버가 일시적으로 혼잡합니다.")
+        "err_generic" -> pick(context, "Something went wrong. Please try again.", "مشکلی پیش آمد. لطفاً دوباره تلاش کنید.", "حدث خطأ ما. يرجى المحاولة مرة أخرى.", "Bir sorun oluştu. Lütfen tekrar deneyin.", "Что-то пошло не так. Повторите попытку.", "Etwas ist schiefgelaufen. Bitte erneut versuchen.", "Une erreur est survenue. Veuillez réessayer.", "Algo salió mal. Inténtalo de nuevo.", "出错了，请重试。", "エラーが発生しました。もう一度お試しください。", "문제가 발생했습니다. 다시 시도해 주세요.")
+        "thinking_done_chat" -> pick(context, "Thought it through", "بررسی و جمع‌بندی شد", "تم التحليل", "Düşünüldü", "Продумано", "Durchdacht", "Réflexion terminée", "Analizado", "已完成思考", "思考完了", "사고 완료")
+        "thinking_done_do" -> pick(context, "Completed steps", "مراحل کار انجام شد", "تم تنفيذ الخطوات", "Adımlar tamamlandı", "Шаги выполнены", "Schritte abgeschlossen", "Étapes terminées", "Pasos completados", "步骤已完成", "ステップ完了", "단계 완료")
+        else -> key
+    }
+
+    fun thinkingStages(context: Context, isDo: Boolean): List<String> = if (isDo) {
+        when (langCode(context)) {
+            "fa" -> listOf("Jeff در حال انجام کار", "برنامه‌ریزی مراحل اجرا", "اجرای ابزارهای فضای کاری", "بررسی نهایی نتیجه")
+            "ar" -> listOf("Jeff يعمل على المهمة", "تخطيط الخطوات", "تشغيل الأدوات", "التحقق من النتيجة")
+            "tr" -> listOf("Jeff çalışıyor", "Adımlar planlanıyor", "Araçlar çalıştırılıyor", "Sonuç doğrulanıyor")
+            "ru" -> listOf("Jeff выполняет задачу", "Планирование шагов", "Запуск инструментов", "Проверка результата")
+            "de" -> listOf("Jeff arbeitet", "Schritte werden geplant", "Tools laufen", "Ergebnis wird geprüft")
+            "fr" -> listOf("Jeff travaille", "Planification des étapes", "Exécution des outils", "Vérification")
+            "es" -> listOf("Jeff está trabajando", "Planificando pasos", "Ejecutando herramientas", "Verificando")
+            "zh" -> listOf("Jeff 正在执行任务", "规划执行步骤", "调用工作区工具", "校验最终结果")
+            "ja" -> listOf("Jeffが作業中です", "手順を計画中", "ツールを実行中", "結果を確認中")
+            "ko" -> listOf("Jeff가 작업 중입니다", "단계 계획 중", "도구 실행 중", "결과 확인 중")
+            else -> listOf("Jeff is working", "Planning next steps", "Running workspace tools", "Verifying the result")
+        }
+    } else {
+        when (langCode(context)) {
+            "fa" -> listOf("Jeff در حال فکر کردن", "تحلیل دقیق درخواست", "چیدن ساختار پاسخ", "نهایی‌سازی پاسخ")
+            "ar" -> listOf("Jeff يفكر", "تحليل سؤالك", "ترتيب الإجابة", "صياغة الرد النهائي")
+            "tr" -> listOf("Jeff düşünüyor", "Sorunuz analiz ediliyor", "Yanıt yapılandırılıyor", "Son rötuşlar")
+            "ru" -> listOf("Jeff думает", "Анализ запроса", "Структурирование ответа", "Финальная проверка")
+            "de" -> listOf("Jeff denkt nach", "Frage wird analysiert", "Antwort wird strukturiert", "Feinschliff")
+            "fr" -> listOf("Jeff réfléchit", "Analyse de votre question", "Structuration", "Finalisation")
+            "es" -> listOf("Jeff está pensando", "Analizando tu pregunta", "Estructurando respuesta", "Puliendo respuesta")
+            "zh" -> listOf("Jeff 正在思考", "分析你的问题", "整理回答思路", "润色最终回复")
+            "ja" -> listOf("Jeffが考えています", "質問を分析中", "回答を組み立て中", "仕上げ中")
+            "ko" -> listOf("Jeff가 생각 중입니다", "질문 분석 중", "답변 구성 중", "마무리 중")
+            else -> listOf("Jeff is thinking", "Analyzing your question", "Structuring the answer", "Polishing the reply")
+        }
+    }
 }
 
-internal fun formatJeffBalance(context: Context, wallet: JeffWalletInfo): String {
-    val isFa = isPersianLocale(context)
-    val nf = NumberFormat.getIntegerInstance(if (isFa) Locale("fa", "IR") else Locale.US)
-    val num = nf.format(wallet.balanceToman)
-    return context.getString(R.string.jeff_balance_toman_format, num)
+fun jeffModelRank(modelId: String): Int {
+    val mk = modelId.lowercase(Locale.ROOT)
+    return when {
+        "lite" in mk -> 0
+        "thund" in mk -> 1
+        "max" in mk -> 2
+        "ultra" in mk -> 3
+        else -> 10
+    }
+}
+
+object JeffModelMeta {
+    fun displayName(modelId: String, fallback: String = ""): String {
+        val mk = modelId.lowercase(Locale.ROOT)
+        return when {
+            "lite" in mk -> "Jeff 4.0 Lite"
+            "thund" in mk -> "Jeff 4.0 Thund"
+            "max" in mk -> "Jeff 4.0 Max"
+            "ultra" in mk -> "Jeff 4.0 Ultra"
+            else -> fallback.ifBlank { modelId }
+        }
+    }
+
+    fun badge(context: Context, modelId: String): String {
+        val mk = modelId.lowercase(Locale.ROOT)
+        return when {
+            "lite" in mk -> JeffI18n.pick(context, "Light", "سبک", "خفيف", "Hafif", "Лёгкий", "Leicht", "Léger", "Ligero", "轻量", "軽量", "라이트")
+            "thund" in mk -> JeffI18n.pick(context, "Balanced", "متعادل", "متوازن", "Dengeli", "Баланс", "Ausgewogen", "Équilibré", "Equilibrado", "均衡", "標準", "균형")
+            "max" in mk -> JeffI18n.pick(context, "Heavy", "قوی", "قوي", "Güçlü", "Мощный", "Stark", "Puissant", "Potente", "强力", "高性能", "고성능")
+            "ultra" in mk -> JeffI18n.pick(context, "Flagship", "پرچمدار", "الأقوى", "Amiral", "Флагман", "Flaggschiff", "Phare", "Insignia", "旗舰", "最上位", "플래그십")
+            else -> ""
+        }
+    }
+
+    fun subtitle(context: Context, modelId: String): String {
+        val mk = modelId.lowercase(Locale.ROOT)
+        return when {
+            "lite" in mk -> JeffI18n.pick(context, "Fast & light — quick everyday replies", "سبک و سریع — مناسب گفتگوهای روزمره", "سريع وخفيف — للردود اليومية", "Hızlı ve hafif — günlük yanıtlar", "Лёгкий и быстрый — для ежедневных вопросов", "Schnell & leicht — Alltagsfragen", "Rapide et léger — quotidien", "Rápido y ligero — uso diario", "轻量高速 — 适合日常快速问答", "軽量・高速 — 日常の質問に最適", "가볍고 빠름 — 일상 대화에 최적")
+            "thund" in mk -> JeffI18n.pick(context, "Smart & agile — balanced speed and quality", "چابک و متعادل — تعادل عالی سرعت و هوش", "ذكي وسريع — توازن السرعة والجودة", "Akıllı ve çevik — dengeli hız ve kalite", "Умный и шустрый — баланс скорости и качества", "Smart & agil — Tempo trifft Qualität", "Agile et précis — équilibre idéal", "Ágil e inteligente — equilibrio ideal", "敏捷均衡 — 兼顾速度与质量", "俊敏で高精度 — 速度と質のバランス", "민첩하고 균형잡힘 — 속도와 품질")
+            "max" in mk -> JeffI18n.pick(context, "Deep & strong — coding, analysis & long docs", "سنگین و دقیق — کدنویسی، تحلیل و اسناد حجیم", "قوي ودقيق — للبرمجة والتحليل والملفات", "Derin ve güçlü — kodlama ve analiz", "Мощный — код, анализ и документы", "Tief & stark — Coding & Analyse", "Approfondi — code et analyse", "Potente — código y análisis", "深度强力 — 编程、分析与长文档", "重厚・高精度 — 開発・分析・長文向け", "강력한 분석 — 코딩 및 긴 문서")
+            "ultra" in mk -> JeffI18n.pick(context, "Maximum power — complex tasks & deep reasoning", "حداکثر قدرت — پروژه‌های پیچیده و استدلال عمیق", "أقصى قوة — للمهام المعقدة والاستدلال", "Maksimum güç — karmaşık görevler", "Максимум мощности — сложные проекты", "Maximale Power — komplexe Aufgaben", "Puissance max — tâches complexes", "Máxima potencia — tareas complejas", "最强旗舰 — 复杂多步任务与深度推理", "最大性能 — 複雑なタスクと推論", "최고 성능 — 복잡한 작업과 추론")
+            else -> ""
+        }
+    }
+
+    fun icon(modelId: String): ImageVector {
+        val mk = modelId.lowercase(Locale.ROOT)
+        return when {
+            "lite" in mk -> Icons.Default.Bolt
+            "thund" in mk -> Icons.Default.AutoAwesome
+            "max" in mk -> Icons.Default.Memory
+            "ultra" in mk -> Icons.Default.WorkspacePremium
+            else -> Icons.Default.AutoAwesome
+        }
+    }
+
+    fun tint(modelId: String): Color {
+        val mk = modelId.lowercase(Locale.ROOT)
+        return when {
+            "lite" in mk -> Color(0xFF34D399)
+            "thund" in mk -> Color(0xFF38BDF8)
+            "max" in mk -> Color(0xFFFB923C)
+            "ultra" in mk -> Color(0xFFA78BFA)
+            else -> Color(0xFF38BDF8)
+        }
+    }
+}
+
+enum class JeffErrorKind { PLAN_LIMIT, RATE_LIMIT, NETWORK, AUTH, SERVER, GENERIC }
+
+object JeffErrorPresenter {
+    fun classify(context: Context, raw: String?): Pair<JeffErrorKind, String> {
+        val msg = raw?.trim().orEmpty()
+        val lower = msg.lowercase(Locale.ROOT)
+        return when {
+            "402" in lower || "insufficient" in lower || "payment required" in lower || "quota" in lower ||
+                "topup" in lower || "top up" in lower || "cap reached" in lower || "plan limit" in lower ||
+                "اعتبار" in msg || "کیف پول" in msg || "شارژ" in msg ||
+                ("موجودی" in msg && ("کافی" in msg || "پایان" in msg || "تمام" in msg)) ||
+                ("سقف" in msg && "سهمیه" in msg) -> JeffErrorKind.PLAN_LIMIT to JeffI18n.t(context, "err_limit")
+            "429" in lower || "rate limit" in lower || "too many" in lower || "محدودیت" in msg ->
+                JeffErrorKind.RATE_LIMIT to JeffI18n.t(context, "err_rate")
+            "401" in lower || "403" in lower || "unauthorized" in lower || "invalid api key" in lower || "منقضی" in msg ->
+                JeffErrorKind.AUTH to JeffI18n.t(context, "err_auth")
+            "timeout" in lower || "timed out" in lower || "offline" in lower || "network" in lower ||
+                "ssl" in lower || "dns" in lower || "اینترنت" in msg || "شبکه" in msg || "اتصال" in msg ->
+                JeffErrorKind.NETWORK to JeffI18n.t(context, "err_network")
+            "500" in lower || "502" in lower || "503" in lower || "504" in lower ||
+                "overloaded" in lower || "unavailable" in lower || "در دسترس نیست" in msg || "شلوغ" in msg ->
+                JeffErrorKind.SERVER to JeffI18n.t(context, "err_server")
+            else -> JeffErrorKind.GENERIC to JeffI18n.t(context, "err_generic")
+        }
+    }
+}
+
+@Composable
+fun JeffModelPopupDialog(
+    currentModelId: String,
+    entries: List<ModelEntry>,
+    onSelect: (ModelEntry) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val context = LocalContext.current
+    val sorted = entries.filter { !it.isHidden }.sortedBy { jeffModelRank(it.model.id) }
+    val dir = if (JeffI18n.isRTL(context)) LayoutDirection.Rtl else LayoutDirection.Ltr
+
+    Dialog(
+        onDismissRequest = onDismiss,
+        properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false),
+    ) {
+        CompositionLocalProvider(LocalLayoutDirection provides dir) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(Color.Black.copy(alpha = 0.35f))
+                    .clickable(onClick = onDismiss)
+                    .padding(top = 86.dp, start = 16.dp, end = 16.dp),
+                contentAlignment = Alignment.TopCenter,
+            ) {
+                Surface(
+                    shape = RoundedCornerShape(20.dp),
+                    color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                    tonalElevation = 8.dp,
+                    shadowElevation = 18.dp,
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f)),
+                    modifier = Modifier
+                        .widthIn(max = 350.dp)
+                        .fillMaxWidth()
+                        .clickable(enabled = false) {},
+                ) {
+                    Column(
+                        modifier = Modifier.padding(10.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 8.dp, vertical = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text(
+                                text = JeffI18n.t(context, "choose_model"),
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.weight(1f),
+                            )
+                            Box(
+                                contentAlignment = Alignment.Center,
+                                modifier = Modifier
+                                    .size(26.dp)
+                                    .clip(CircleShape)
+                                    .background(MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f))
+                                    .clickable(onClick = onDismiss),
+                            ) {
+                                Icon(
+                                    Icons.Default.Close,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(14.dp),
+                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                        }
+
+                        sorted.forEach { entry ->
+                            val mid = entry.model.id
+                            val active = currentModelId.equals(mid, ignoreCase = true) ||
+                                currentModelId.equals(entry.id, ignoreCase = true) ||
+                                currentModelId.equals(entry.model.displayName, ignoreCase = true)
+                            val tint = JeffModelMeta.tint(mid)
+                            val badge = JeffModelMeta.badge(context, mid)
+                            val sub = JeffModelMeta.subtitle(context, mid)
+
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(14.dp))
+                                    .background(if (active) tint.copy(alpha = 0.12f) else Color.Transparent)
+                                    .clickable {
+                                        onSelect(entry)
+                                        onDismiss()
+                                    }
+                                    .padding(horizontal = 10.dp, vertical = 10.dp),
+                            ) {
+                                Box(
+                                    contentAlignment = Alignment.Center,
+                                    modifier = Modifier
+                                        .size(36.dp)
+                                        .background(tint.copy(alpha = 0.14f), RoundedCornerShape(10.dp)),
+                                ) {
+                                    Icon(
+                                        JeffModelMeta.icon(mid),
+                                        contentDescription = null,
+                                        tint = tint,
+                                        modifier = Modifier.size(18.dp),
+                                    )
+                                }
+                                Spacer(Modifier.width(12.dp))
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                    ) {
+                                        Text(
+                                            text = JeffModelMeta.displayName(mid, entry.model.displayName),
+                                            fontSize = 14.sp,
+                                            fontWeight = FontWeight.SemiBold,
+                                            color = MaterialTheme.colorScheme.onSurface,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
+                                        if (badge.isNotBlank()) {
+                                            Text(
+                                                text = badge,
+                                                fontSize = 9.5.sp,
+                                                fontWeight = FontWeight.Bold,
+                                                color = tint,
+                                                modifier = Modifier
+                                                    .background(tint.copy(alpha = 0.14f), CircleShape)
+                                                    .padding(horizontal = 6.dp, vertical = 2.dp),
+                                            )
+                                        }
+                                    }
+                                    if (sub.isNotBlank()) {
+                                        Text(
+                                            text = sub,
+                                            fontSize = 11.5.sp,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            lineHeight = 15.sp,
+                                            maxLines = 2,
+                                        )
+                                    }
+                                }
+                                if (active) {
+                                    Spacer(Modifier.width(8.dp))
+                                    Icon(
+                                        Icons.Default.CheckCircle,
+                                        contentDescription = null,
+                                        tint = tint,
+                                        modifier = Modifier.size(19.dp),
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
 }
 
 internal fun formatJeffValidity(context: Context, raw: String): String {
@@ -30,24 +410,12 @@ internal fun formatJeffValidity(context: Context, raw: String): String {
         }
     }.joinToString("")
     return when {
-        "نامحدود" in ascii && "ادمین" in ascii ->
-            context.getString(R.string.jeff_validity_unlimited_admin)
-        "نامحدود" in ascii || "بدون انقضا" in ascii || "دائمی" in ascii ->
-            context.getString(R.string.jeff_validity_unlimited)
-        "سال" in ascii -> {
-            val num = Regex("\\d+").find(ascii)?.value
-            if (num != null) context.getString(R.string.jeff_validity_years, num) else ""
-        }
-        "منقضی" in ascii ->
-            context.getString(R.string.jeff_validity_expired)
-        "روز" in ascii -> {
-            val num = Regex("\\d+").find(ascii)?.value
-            if (num != null) context.getString(R.string.jeff_validity_days, num) else ""
-        }
-        "ماه" in ascii -> {
-            val num = Regex("\\d+").find(ascii)?.value
-            if (num != null) context.getString(R.string.jeff_validity_months, num) else ""
-        }
+        "نامحدود" in ascii && "ادمین" in ascii -> context.getString(R.string.jeff_validity_unlimited_admin)
+        "نامحدود" in ascii || "بدون انقضا" in ascii || "دائمی" in ascii -> context.getString(R.string.jeff_validity_unlimited)
+        "سال" in ascii -> Regex("\\d+").find(ascii)?.value?.let { context.getString(R.string.jeff_validity_years, it) }.orEmpty()
+        "منقضی" in ascii -> context.getString(R.string.jeff_validity_expired)
+        "روز" in ascii -> Regex("\\d+").find(ascii)?.value?.let { context.getString(R.string.jeff_validity_days, it) }.orEmpty()
+        "ماه" in ascii -> Regex("\\d+").find(ascii)?.value?.let { context.getString(R.string.jeff_validity_months, it) }.orEmpty()
         ascii.any { it in '\u0600'..'\u06FF' } -> ""
         else -> clean
     }
@@ -55,53 +423,24 @@ internal fun formatJeffValidity(context: Context, raw: String): String {
 
 internal fun localizeJeffError(context: Context, raw: String?): String {
     val msg = raw?.trim().orEmpty()
-    if (msg.isEmpty()) return context.getString(R.string.jeff_error_generic)
-    if (isPersianLocale(context)) return msg
-    if ("فاصله" in msg || "Space" in msg) return context.getString(R.string.jeff_pw_err_space)
-    if ("کیبورد" in msg || "فارسی" in msg || "ایموجی" in msg) return context.getString(R.string.jeff_pw_err_non_ascii)
-    if (msg.any { it in '\u0600'..'\u06FF' }) {
-        return when {
-            "کد" in msg && ("نادرست" in msg || "اشتباه" in msg || "منقضی" in msg || "نامعتبر" in msg) ->
-                context.getString(R.string.jeff_error_invalid_otp)
-            ("رمز" in msg || "گذرواژه" in msg) && ("نادرست" in msg || "اشتباه" in msg || "نامعتبر" in msg) ->
-                context.getString(R.string.jeff_error_invalid_credentials)
-            "ایمیل" in msg && ("تکراری" in msg || "ثبت" in msg || "وجود" in msg) ->
-                context.getString(R.string.jeff_error_email_exists)
-            "یافت" in msg || "پیدا" in msg ->
-                context.getString(R.string.jeff_error_account_not_found)
-            "مسدود" in msg || "بن" in msg ->
-                context.getString(R.string.jeff_error_account_suspended)
-            "محدودیت" in msg || "تعداد" in msg || "صبر" in msg ->
-                context.getString(R.string.jeff_error_rate_limited)
-            "اعتبار" in msg || "کیف پول" in msg || "موجودی" in msg ->
-                context.getString(R.string.jeff_error_insufficient_balance)
-            "زمان اتصال" in msg || "طول کشید" in msg || "timeout" in msg.lowercase() ->
-                context.getString(R.string.jeff_error_timeout)
-            "امن" in msg || "ssl" in msg.lowercase() ->
-                context.getString(R.string.jeff_error_ssl)
-            "در دسترس نیست" in msg || "بروزرسانی" in msg || "شلوغ" in msg ->
-                context.getString(R.string.jeff_error_server)
-            "اینترنت" in msg || "شبکه" in msg || "اتصال" in msg ->
-                context.getString(R.string.jeff_error_network)
-            else -> context.getString(R.string.jeff_error_generic)
-        }
-    }
-    return msg
+    if (msg.isEmpty()) return JeffI18n.t(context, "err_generic")
+    if ("فاصله" in msg || "Space" in msg) return JeffI18n.pick(context, "Password cannot contain spaces.", "رمز عبور نباید فاصله داشته باشد.")
+    if ("کیبورد" in msg || "فارسی" in msg || "ایموجی" in msg) return JeffI18n.pick(context, "Use English letters, numbers, and symbols only.", "لطفاً فقط از حروف و اعداد انگلیسی استفاده کنید.")
+    if ("کد" in msg && ("نادرست" in msg || "اشتباه" in msg || "منقضی" in msg || "نامعتبر" in msg)) return JeffI18n.pick(context, "Invalid or expired verification code.", "کد تأیید نامعتبر یا منقضی شده است.")
+    if (("رمز" in msg || "گذرواژه" in msg) && ("نادرست" in msg || "اشتباه" in msg || "نامعتبر" in msg)) return JeffI18n.pick(context, "Incorrect email or password.", "ایمیل یا رمز عبور اشتباه است.")
+    if ("ایمیل" in msg && ("تکراری" in msg || "ثبت" in msg || "وجود" in msg)) return JeffI18n.pick(context, "This email is already registered.", "این ایمیل قبلاً ثبت شده است.")
+    if ("یافت" in msg || "پیدا" in msg) return JeffI18n.pick(context, "Account not found.", "حساب کاربری یافت نشد.")
+    if ("مسدود" in msg || "بن" in msg) return JeffI18n.pick(context, "Your account has been suspended.", "حساب کاربری شما مسدود شده است.")
+    return JeffErrorPresenter.classify(context, msg).second
 }
 
 fun isInsufficientCreditError(raw: String?): Boolean {
     val msg = raw?.trim().orEmpty()
     if (msg.isEmpty()) return false
-    val lower = msg.lowercase()
-    return "insufficient_quota" in lower ||
-        "insufficient" in lower ||
-        "402" in lower ||
-        "payment required" in lower ||
-        "topup" in lower ||
-        "top up" in lower ||
-        "اعتبار" in msg ||
-        "کیف پول" in msg ||
-        "شارژ" in msg ||
+    val lower = msg.lowercase(Locale.ROOT)
+    return "insufficient_quota" in lower || "insufficient" in lower || "402" in lower ||
+        "payment required" in lower || "quota" in lower || "topup" in lower || "top up" in lower ||
+        "cap reached" in lower || "plan limit" in lower || "اعتبار" in msg || "کیف پول" in msg || "شارژ" in msg ||
         ("موجودی" in msg && ("کافی" in msg || "پایان" in msg || "تمام" in msg))
 }
 
@@ -130,6 +469,7 @@ internal fun localizeJeffSubPhrase(context: Context, raw: String?): String {
         "گسترده تر" to "Expanded", "گسترده" to "Expanded", "پیشرفته تر" to "Advanced", "پیشرفته" to "Advanced",
         "حداکثری" to "Maximum", "حرفه ای" to "Pro", "استاندارد" to "Standard", "اقتصادی" to "Essential",
         "محدود" to "Limited", "نامحدود" to "Unlimited", "سریع" to "Fast", "بالا" to "High", "فعال" to "Active",
+        "پایه" to "Basic", "هفتگی" to "weekly",
         "ساعت" to "h", "دقیقه" to "m", "روز" to "d", " و " to " ",
     )
     for ((k, v) in map) out = out.replace(k, v)

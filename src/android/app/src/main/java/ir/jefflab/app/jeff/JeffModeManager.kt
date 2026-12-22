@@ -34,6 +34,12 @@ import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.togetherWith
+import androidx.compose.animation.core.tween
+import androidx.compose.material.icons.filled.AutoAwesome
 
 enum class JeffChatMode(val wireValue: String) {
     DO("do"),
@@ -203,7 +209,7 @@ fun JeffModeTogglePill(modifier: Modifier = Modifier) {
     JeffModeManager.init(context)
     val mode by JeffModeManager.mode.collectAsState()
     val isDo = mode == JeffChatMode.DO
-    val isFa = context.resources.configuration.locales[0]?.language?.lowercase() == "fa"
+    val isFa = ir.jefflab.app.ui.jeff.JeffI18n.isPersian(context)
     val accent = Color(0xFF38BDF8)
 
     Surface(
@@ -261,7 +267,7 @@ fun JeffEmptyModelSuggestions(
     JeffModeManager.init(context)
     val mode by JeffModeManager.mode.collectAsState()
     val isDo = mode == JeffChatMode.DO
-    val isFa = context.resources.configuration.locales[0]?.language?.lowercase() == "fa"
+    val isFa = ir.jefflab.app.ui.jeff.JeffI18n.isPersian(context)
     val cards = JeffModeManager.suggestions(modelId, isDo, isFa)
     val accent = if (isDo) Color(0xFF38BDF8) else Color(0xFF34D399)
     val modelName = when {
@@ -271,8 +277,14 @@ fun JeffEmptyModelSuggestions(
         else -> "Jeff 4.0 Lite"
     }
 
+    AnimatedContent(
+        targetState = Triple(modelName, isDo, ir.jefflab.app.ui.jeff.JeffI18n.langCode(context)),
+        transitionSpec = { fadeIn(tween(220)) togetherWith fadeOut(tween(180)) },
+        label = "jeff_suggestions_anim",
+        modifier = modifier,
+    ) { _ ->
     Column(
-        modifier = modifier.fillMaxWidth().padding(horizontal = 16.dp),
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
@@ -320,5 +332,6 @@ fun JeffEmptyModelSuggestions(
                 if (pair.size == 1) Spacer(Modifier.weight(1f))
             }
         }
+    }
     }
 }

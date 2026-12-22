@@ -3,6 +3,550 @@ import UIKit
 import ImageIO
 import Combine
 
+
+// MARK: - Jeff 4.0 Multi-Language Engine (Auto System Locale + App Override)
+extension Notification.Name {
+    static let jeffOpenSubscriptionSheet = Notification.Name("jeffOpenSubscriptionSheet")
+}
+
+enum JeffI18n {
+    static var langCode: String {
+        let appLang = (UserDefaults.standard.string(forKey: "appLanguage") ?? "").trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        let raw = appLang.isEmpty ? (Locale.preferredLanguages.first?.lowercased() ?? "en") : appLang
+        let code = raw.split(whereSeparator: { $0 == "-" || $0 == "_" }).first.map(String.init) ?? "en"
+        return code
+    }
+
+    static var isPersian: Bool { JeffI18n.isPersian }
+
+    static func pick(en: String, fa: String, ar: String? = nil, tr: String? = nil, ru: String? = nil,
+                     de: String? = nil, fr: String? = nil, es: String? = nil, zh: String? = nil,
+                     ja: String? = nil, ko: String? = nil) -> String {
+        switch langCode {
+        case "fa": return fa
+        case "ar": return ar ?? en
+        case "tr": return tr ?? en
+        case "ru": return ru ?? en
+        case "de": return de ?? en
+        case "fr": return fr ?? en
+        case "es": return es ?? en
+        case "zh": return zh ?? en
+        case "ja": return ja ?? en
+        case "ko": return ko ?? en
+        default: return en
+        }
+    }
+
+    private static let table: [String: [String: String]] = [
+        "subscription": [
+            "en": "Subscription", "fa": "اشتراک", "ar": "الاشتراك", "tr": "Abonelik", "ru": "Подписка",
+            "de": "Abonnement", "fr": "Abonnement", "es": "Suscripción", "zh": "订阅", "ja": "サブスクリプション", "ko": "구독"
+        ],
+        "subscription_sub": [
+            "en": "Plans, limits & usage analytics", "fa": "پلن‌ها، سهمیه و آمار مصرف", "ar": "الخطط والحدود والاستخدام",
+            "tr": "Planlar, limitler ve kullanım", "ru": "Тарифы, лимиты и статистика", "de": "Pläne, Limits & Nutzung",
+            "fr": "Forfaits, limites et usage", "es": "Planes, límites y uso", "zh": "方案、额度与用量", "ja": "プラン・上限・利用状況", "ko": "요금제, 한도 및 사용량"
+        ],
+        "account_footer": [
+            "en": "Manage your Jeff Lab account, active subscription plan, and usage analytics.",
+            "fa": "مدیریت حساب کاربری Jeff Lab، پلن اشتراک فعال و آمار مصرف.",
+            "ar": "إدارة حساب Jeff Lab واشتراكك النشط وتحليلات الاستخدام.",
+            "tr": "Jeff Lab hesabınızı, aktif planınızı ve kullanım istatistiklerinizi yönetin.",
+            "ru": "Управление аккаунтом Jeff Lab, активным тарифом и статистикой.",
+            "de": "Verwalte dein Jeff Lab Konto, aktives Abo und Nutzungsanalysen.",
+            "fr": "Gérez votre compte Jeff Lab, votre forfait actif et votre usage.",
+            "es": "Gestiona tu cuenta Jeff Lab, plan activo y analíticas de uso.",
+            "zh": "管理你的 Jeff Lab 账户、当前订阅与用量统计。",
+            "ja": "Jeff Labアカウント、契約プラン、利用状況を管理します。",
+            "ko": "Jeff Lab 계정, 활성 요금제 및 사용량을 관리하세요."
+        ],
+        "upgrade": [
+            "en": "Upgrade", "fa": "ارتقا", "ar": "ترقية", "tr": "Yükselt", "ru": "Улучшить",
+            "de": "Upgrade", "fr": "Mettre à niveau", "es": "Mejorar", "zh": "升级", "ja": "アップグレード", "ko": "업그레이드"
+        ],
+        "manage_plan": [
+            "en": "Manage Plan", "fa": "مدیریت اشتراک", "ar": "إدارة الخطة", "tr": "Planı Yönet", "ru": "Управление тарифом",
+            "de": "Plan verwalten", "fr": "Gérer le forfait", "es": "Gestionar plan", "zh": "管理方案", "ja": "プラン管理", "ko": "요금제 관리"
+        ],
+        "current_plan": [
+            "en": "Current Plan", "fa": "پلن فعلی", "ar": "الخطة الحالية", "tr": "Mevcut Plan", "ru": "Текущий тариф",
+            "de": "Aktueller Plan", "fr": "Forfait actuel", "es": "Plan actual", "zh": "当前方案", "ja": "現在のプラン", "ko": "현재 요금제"
+        ],
+        "plans_tab": [
+            "en": "Plans", "fa": "پلن‌ها", "ar": "الخطط", "tr": "Planlar", "ru": "Тарифы",
+            "de": "Pläne", "fr": "Forfaits", "es": "Planes", "zh": "方案", "ja": "プラン", "ko": "요금제"
+        ],
+        "usage_tab": [
+            "en": "Usage", "fa": "مصرف", "ar": "الاستخدام", "tr": "Kullanım", "ru": "Расход",
+            "de": "Nutzung", "fr": "Usage", "es": "Uso", "zh": "用量", "ja": "利用状況", "ko": "사용량"
+        ],
+        "history_tab": [
+            "en": "History", "fa": "سوابق", "ar": "السجل", "tr": "Geçmiş", "ru": "История",
+            "de": "Verlauf", "fr": "Historique", "es": "Historial", "zh": "记录", "ja": "履歴", "ko": "내역"
+        ],
+        "plan_badge": [
+            "en": "Plan", "fa": "اشتراک", "ar": "خطة", "tr": "Plan", "ru": "Тариф",
+            "de": "Plan", "fr": "Forfait", "es": "Plan", "zh": "订阅", "ja": "プラン", "ko": "플랜"
+        ],
+        "active": [
+            "en": "Active", "fa": "فعال", "ar": "نشط", "tr": "Aktif", "ru": "Активен",
+            "de": "Aktiv", "fr": "Actif", "es": "Activo", "zh": "生效中", "ja": "有効", "ko": "활성"
+        ],
+        "available_platforms": [
+            "en": "Available on iOS, Android & Desktop", "fa": "در دسترس روی iOS، اندروید و دسکتاپ",
+            "ar": "متوفر على iOS و Android وسطح المكتب", "tr": "iOS, Android ve Masaüstünde kullanılabilir",
+            "ru": "Доступно на iOS, Android и ПК", "de": "Verfügbar für iOS, Android & Desktop",
+            "fr": "Disponible sur iOS, Android et bureau", "es": "Disponible en iOS, Android y escritorio",
+            "zh": "支持 iOS、Android 与桌面端", "ja": "iOS・Android・デスクトップ対応", "ko": "iOS, Android 및 데스크톱 지원"
+        ],
+        "browser": [
+            "en": "Browser", "fa": "مرورگر", "ar": "المتصفح", "tr": "Tarayıcı", "ru": "Браузер",
+            "de": "Browser", "fr": "Navigateur", "es": "Navegador", "zh": "浏览器", "ja": "ブラウザ", "ko": "브라우저"
+        ],
+        "choose_model": [
+            "en": "Choose Model", "fa": "انتخاب مدل", "ar": "اختر النموذج", "tr": "Model Seç", "ru": "Выбор модели",
+            "de": "Modell wählen", "fr": "Choisir un modèle", "es": "Elegir modelo", "zh": "选择模型", "ja": "モデルを選択", "ko": "모델 선택"
+        ],
+        "mode_chat": [
+            "en": "Chat", "fa": "چت", "ar": "دردشة", "tr": "Sohbet", "ru": "Чат",
+            "de": "Chat", "fr": "Chat", "es": "Chat", "zh": "对话", "ja": "チャット", "ko": "채팅"
+        ],
+        "mode_do": [
+            "en": "Do", "fa": "انجام", "ar": "تنفيذ", "tr": "Yap", "ru": "Действие",
+            "de": "Ausführen", "fr": "Agir", "es": "Hacer", "zh": "执行", "ja": "実行", "ko": "실행"
+        ],
+        "mode_chat_full": [
+            "en": "Chat Mode", "fa": "حالت چت", "ar": "وضع الدردشة", "tr": "Sohbet Modu", "ru": "Режим чата",
+            "de": "Chat-Modus", "fr": "Mode Chat", "es": "Modo Chat", "zh": "对话模式", "ja": "チャットモード", "ko": "채팅 모드"
+        ],
+        "mode_do_full": [
+            "en": "Do Mode", "fa": "حالت انجام", "ar": "وضع التنفيذ", "tr": "İşlem Modu", "ru": "Режим действий",
+            "de": "Aktionsmodus", "fr": "Mode Action", "es": "Modo Acción", "zh": "执行模式", "ja": "実行モード", "ko": "실행 모드"
+        ],
+        "mode_chat_desc": [
+            "en": "Fast direct chat without background tools", "fa": "گفتگوی سریع و سبک بدون ابزارهای پس‌زمینه",
+            "ar": "دردشة سريعة ومباشرة بدون أدوات خلفية", "tr": "Arka plan araçları olmadan hızlı sohbet",
+            "ru": "Быстрый прямой чат без фоновых инструментов", "de": "Schneller Chat ohne Hintergrund-Tools",
+            "fr": "Chat direct et rapide sans outils", "es": "Chat rápido sin herramientas en segundo plano",
+            "zh": "快速直接对话，不启用后台工具", "ja": "バックグラウンドツールを使わない高速チャット", "ko": "백그라운드 도구 없는 빠른 직접 채팅"
+        ],
+        "mode_do_desc": [
+            "en": "Files, browser & full agent tools ready", "fa": "فایل، مرورگر و ابزارهای کامل ایجنت آماده است",
+            "ar": "الملفات والمتصفح وأدوات الوكيل جاهزة", "tr": "Dosyalar, tarayıcı ve tam ajan araçları hazır",
+            "ru": "Файлы, браузер и инструменты агента готовы", "de": "Dateien, Browser & Agent-Tools bereit",
+            "fr": "Fichiers, navigateur et outils agent prêts", "es": "Archivos, navegador y agente listos",
+            "zh": "文件、浏览器与完整智能体工具已就绪", "ja": "ファイル・ブラウザ・エージェントツール待機中", "ko": "파일, 브라우저 및 전체 에이전트 도구 준비됨"
+        ],
+        "retry": [
+            "en": "Retry", "fa": "تلاش مجدد", "ar": "إعادة المحاولة", "tr": "Tekrar dene", "ru": "Повторить",
+            "de": "Erneut", "fr": "Réessayer", "es": "Reintentar", "zh": "重试", "ja": "再試行", "ko": "다시 시도"
+        ],
+        "err_limit": [
+            "en": "You've reached your plan limit. Upgrade your plan to continue.",
+            "fa": "سقف سهمیه پلن شما به پایان رسیده است. برای ادامه، اشتراک خود را ارتقا دهید.",
+            "ar": "لقد وصلت إلى حد خطتك. قم بالترقية للمتابعة.",
+            "tr": "Plan limitinize ulaştınız. Devam etmek için planınızı yükseltin.",
+            "ru": "Лимит тарифа исчерпан. Улучшите план, чтобы продолжить.",
+            "de": "Planlimit erreicht. Upgrade deinen Plan, um fortzufahren.",
+            "fr": "Limite du forfait atteinte. Mettez à niveau pour continuer.",
+            "es": "Alcanzaste el límite de tu plan. Mejora tu plan para continuar.",
+            "zh": "已达到当前方案上限，请升级方案以继续使用。",
+            "ja": "プランの上限に達しました。続けるにはアップグレードしてください。",
+            "ko": "요금제 한도에 도달했습니다. 계속하려면 업그레이드하세요."
+        ],
+        "err_rate": [
+            "en": "Too many requests right now. Please wait a moment and retry.",
+            "fa": "تعداد درخواست‌ها زیاد است. چند لحظه صبر کنید و دوباره امتحان کنید.",
+            "ar": "طلبات كثيرة جداً حالياً. انتظر لحظة وأعد المحاولة.",
+            "tr": "Şu anda çok fazla istek var. Biraz bekleyip tekrar deneyin.",
+            "ru": "Слишком много запросов. Подождите немного и повторите.",
+            "de": "Zu viele Anfragen. Bitte kurz warten und erneut versuchen.",
+            "fr": "Trop de requêtes. Patientez un instant et réessayez.",
+            "es": "Demasiadas solicitudes. Espera un momento y reintenta.",
+            "zh": "请求过于频繁，请稍后重试。",
+            "ja": "リクエストが多すぎます。少し待って再試行してください。",
+            "ko": "요청이 너무 많습니다. 잠시 후 다시 시도하세요."
+        ],
+        "err_network": [
+            "en": "Connection interrupted. Check your internet and try again.",
+            "fa": "اتصال اینترنت برقرار نیست یا قطع شد. شبکه را بررسی و دوباره تلاش کنید.",
+            "ar": "انقطع الاتصال. تحقق من الإنترنت وأعد المحاولة.",
+            "tr": "Bağlantı kesildi. İnternetinizi kontrol edip tekrar deneyin.",
+            "ru": "Соединение прервано. Проверьте интернет и повторите.",
+            "de": "Verbindung unterbrochen. Prüfe dein Internet und versuche es erneut.",
+            "fr": "Connexion interrompue. Vérifiez votre réseau et réessayez.",
+            "es": "Conexión interrumpida. Revisa tu internet e inténtalo de nuevo.",
+            "zh": "网络连接中断，请检查网络后重试。",
+            "ja": "接続が中断されました。ネット環境を確認して再試行してください。",
+            "ko": "연결이 끊어졌습니다. 인터넷을 확인 후 다시 시도하세요."
+        ],
+        "err_auth": [
+            "en": "Your session expired. Please sign in again to continue.",
+            "fa": "نشست کاربری شما منقضی شده است. لطفاً دوباره وارد شوید.",
+            "ar": "انتهت جلستك. يرجى تسجيل الدخول مرة أخرى.",
+            "tr": "Oturumunuz sona erdi. Devam etmek için tekrar giriş yapın.",
+            "ru": "Сессия истекла. Войдите снова, чтобы продолжить.",
+            "de": "Deine Sitzung ist abgelaufen. Bitte melde dich erneut an.",
+            "fr": "Votre session a expiré. Veuillez vous reconnecter.",
+            "es": "Tu sesión expiró. Vuelve a iniciar sesión para continuar.",
+            "zh": "登录已过期，请重新登录以继续。",
+            "ja": "セッションの有効期限が切れました。再度ログインしてください。",
+            "ko": "세션이 만료되었습니다. 다시 로그인해 주세요."
+        ],
+        "err_server": [
+            "en": "Jeff is temporarily busy. Please try again shortly.",
+            "fa": "سرور Jeff موقتاً شلوغ است. چند لحظه دیگر دوباره تلاش کنید.",
+            "ar": "خادم Jeff مشغول مؤقتاً. يرجى المحاولة بعد قليل.",
+            "tr": "Jeff şu anda geçici olarak meşgul. Kısa süre sonra tekrar deneyin.",
+            "ru": "Сервер Jeff временно занят. Повторите попытку чуть позже.",
+            "de": "Jeff ist vorübergehend ausgelastet. Bitte gleich erneut versuchen.",
+            "fr": "Jeff est temporairement occupé. Réessayez bientôt.",
+            "es": "Jeff está ocupado temporalmente. Reintenta en breve.",
+            "zh": "Jeff 服务暂时繁忙，请稍后再试。",
+            "ja": "Jeffは一時的に混み合っています。少し待ってから再試行してください。",
+            "ko": "Jeff 서버가 일시적으로 혼잡합니다. 잠시 후 다시 시도하세요."
+        ],
+        "err_generic": [
+            "en": "Something went wrong. Please try again.",
+            "fa": "مشکلی پیش آمد. لطفاً دوباره تلاش کنید.",
+            "ar": "حدث خطأ ما. يرجى المحاولة مرة أخرى.",
+            "tr": "Bir sorun oluştu. Lütfen tekrar deneyin.",
+            "ru": "Что-то пошло не так. Повторите попытку.",
+            "de": "Etwas ist schiefgelaufen. Bitte erneut versuchen.",
+            "fr": "Une erreur est survenue. Veuillez réessayer.",
+            "es": "Algo salió mal. Inténtalo de nuevo.",
+            "zh": "出错了，请重试。",
+            "ja": "エラーが発生しました。もう一度お試しください。",
+            "ko": "문제가 발생했습니다. 다시 시도해 주세요."
+        ],
+        "thinking_done_chat": [
+            "en": "Thought it through", "fa": "بررسی و جمع‌بندی شد", "ar": "تم التحليل", "tr": "Düşünüldü",
+            "ru": "Продумано", "de": "Durchdacht", "fr": "Réflexion terminée", "es": "Analizado",
+            "zh": "已完成思考", "ja": "思考完了", "ko": "사고 완료"
+        ],
+        "thinking_done_do": [
+            "en": "Completed steps", "fa": "مراحل کار انجام شد", "ar": "تم تنفيذ الخطوات", "tr": "Adımlar tamamlandı",
+            "ru": "Шаги выполнены", "de": "Schritte abgeschlossen", "fr": "Étapes terminées", "es": "Pasos completados",
+            "zh": "步骤已完成", "ja": "ステップ完了", "ko": "단계 완료"
+        ],
+        "sec_pinned": [
+            "en": "Pinned", "fa": "پین‌شده", "ar": "المثبتة", "tr": "Sabitlenen", "ru": "Закреплено",
+            "de": "Angeheftet", "fr": "Épinglés", "es": "Fijados", "zh": "已置顶", "ja": "ピン留め", "ko": "고정됨"
+        ],
+        "sec_today": [
+            "en": "Today", "fa": "امروز", "ar": "اليوم", "tr": "Bugün", "ru": "Сегодня",
+            "de": "Heute", "fr": "Aujourd'hui", "es": "Hoy", "zh": "今天", "ja": "今日", "ko": "오늘"
+        ],
+        "sec_yesterday": [
+            "en": "Yesterday", "fa": "دیروز", "ar": "أمس", "tr": "Dün", "ru": "Вчера",
+            "de": "Gestern", "fr": "Hier", "es": "Ayer", "zh": "昨天", "ja": "昨日", "ko": "어제"
+        ],
+        "sec_week": [
+            "en": "This Week", "fa": "این هفته", "ar": "هذا الأسبوع", "tr": "Bu Hafta", "ru": "На этой неделе",
+            "de": "Diese Woche", "fr": "Cette semaine", "es": "Esta semana", "zh": "本周", "ja": "今週", "ko": "이번 주"
+        ],
+        "sec_month": [
+            "en": "This Month", "fa": "این ماه", "ar": "هذا الشهر", "tr": "Bu Ay", "ru": "В этом месяце",
+            "de": "Diesen Monat", "fr": "Ce mois-ci", "es": "Este mes", "zh": "本月", "ja": "今月", "ko": "이번 달"
+        ],
+        "sec_earlier": [
+            "en": "Earlier", "fa": "قدیمی‌تر", "ar": "سابقاً", "tr": "Daha Önce", "ru": "Ранее",
+            "de": "Früher", "fr": "Plus tôt", "es": "Antes", "zh": "更早", "ja": "それ以前", "ko": "이전"
+        ],
+    ]
+
+    static func thinkingStages(isDo: Bool) -> [String] {
+        if isDo {
+            switch langCode {
+            case "fa": return ["Jeff در حال انجام کار", "برنامه‌ریزی مراحل اجرا", "اجرای ابزارهای فضای کاری", "بررسی نهایی نتیجه"]
+            case "ar": return ["Jeff يعمل على المهمة", "تخطيط الخطوات", "تشغيل الأدوات", "التحقق من النتيجة"]
+            case "tr": return ["Jeff çalışıyor", "Adımlar planlanıyor", "Araçlar çalıştırılıyor", "Sonuç doğrulanıyor"]
+            case "ru": return ["Jeff выполняет задачу", "Планирование шагов", "Запуск инструментов", "Проверка результата"]
+            case "de": return ["Jeff arbeitet", "Schritte werden geplant", "Tools laufen", "Ergebnis wird geprüft"]
+            case "fr": return ["Jeff travaille", "Planification des étapes", "Exécution des outils", "Vérification du résultat"]
+            case "es": return ["Jeff está trabajando", "Planificando pasos", "Ejecutando herramientas", "Verificando resultado"]
+            case "zh": return ["Jeff 正在执行任务", "规划执行步骤", "调用工作区工具", "校验最终结果"]
+            case "ja": return ["Jeffが作業中です", "手順を計画中", "ツールを実行中", "結果を確認中"]
+            case "ko": return ["Jeff가 작업 중입니다", "단계 계획 중", "도구 실행 중", "결과 확인 중"]
+            default: return ["Jeff is working", "Planning next steps", "Running workspace tools", "Verifying the result"]
+            }
+        }
+        switch langCode {
+        case "fa": return ["Jeff در حال فکر کردن", "تحلیل دقیق درخواست", "چیدن ساختار پاسخ", "نهایی‌سازی پاسخ"]
+        case "ar": return ["Jeff يفكر", "تحليل سؤالك", "ترتيب الإجابة", "صياغة الرد النهائي"]
+        case "tr": return ["Jeff düşünüyor", "Sorunuz analiz ediliyor", "Yanıt yapılandırılıyor", "Son rötuşlar yapılıyor"]
+        case "ru": return ["Jeff думает", "Анализ запроса", "Структурирование ответа", "Финальная проверка"]
+        case "de": return ["Jeff denkt nach", "Frage wird analysiert", "Antwort wird strukturiert", "Feinschliff"]
+        case "fr": return ["Jeff réfléchit", "Analyse de votre question", "Structuration de la réponse", "Finalisation"]
+        case "es": return ["Jeff está pensando", "Analizando tu pregunta", "Estructurando la respuesta", "Puliendo la respuesta"]
+        case "zh": return ["Jeff 正在思考", "分析你的问题", "整理回答思路", "润色最终回复"]
+        case "ja": return ["Jeffが考えています", "質問を分析中", "回答を組み立て中", "仕上げ中"]
+        case "ko": return ["Jeff가 생각 중입니다", "질문 분석 중", "답변 구성 중", "마무리 중"]
+        default: return ["Jeff is thinking", "Analyzing your question", "Structuring the answer", "Polishing the reply"]
+        }
+    }
+
+    static func localizedSectionLabel(_ raw: String) -> String {
+        switch raw {
+        case "Pinned": return t("sec_pinned")
+        case "Today": return t("sec_today")
+        case "Yesterday": return t("sec_yesterday")
+        case "This Week": return t("sec_week")
+        case "This Month": return t("sec_month")
+        case "Earlier": return t("sec_earlier")
+        default: return raw
+        }
+    }
+}
+
+enum JeffModelMeta {
+    static func rank(for modelId: String) -> Int {
+        let mk = modelId.lowercased()
+        if mk.contains("lite") { return 0 }
+        if mk.contains("thund") { return 1 }
+        if mk.contains("max") { return 2 }
+        if mk.contains("ultra") { return 3 }
+        return 10
+    }
+
+    static func displayName(for modelId: String, fallback: String = "") -> String {
+        let mk = modelId.lowercased()
+        if mk.contains("lite") { return "Jeff 4.0 Lite" }
+        if mk.contains("thund") { return "Jeff 4.0 Thund" }
+        if mk.contains("max") { return "Jeff 4.0 Max" }
+        if mk.contains("ultra") { return "Jeff 4.0 Ultra" }
+        return fallback.isEmpty ? modelId : fallback
+    }
+
+    static func badge(for modelId: String) -> String {
+        let mk = modelId.lowercased()
+        if mk.contains("lite") {
+            return JeffI18n.pick(en: "Light", fa: "سبک", ar: "خفيف", tr: "Hafif", ru: "Лёгкий", de: "Leicht", fr: "Léger", es: "Ligero", zh: "轻量", ja: "軽量", ko: "라이트")
+        }
+        if mk.contains("thund") {
+            return JeffI18n.pick(en: "Balanced", fa: "متعادل", ar: "متوازن", tr: "Dengeli", ru: "Баланс", de: "Ausgewogen", fr: "Équilibré", es: "Equilibrado", zh: "均衡", ja: "標準", ko: "균형")
+        }
+        if mk.contains("max") {
+            return JeffI18n.pick(en: "Heavy", fa: "قوی", ar: "قوي", tr: "Güçlü", ru: "Мощный", de: "Stark", fr: "Puissant", es: "Potente", zh: "强力", ja: "高性能", ko: "고성능")
+        }
+        if mk.contains("ultra") {
+            return JeffI18n.pick(en: "Flagship", fa: "پرچمدار", ar: "الأقوى", tr: "Amiral", ru: "Флагман", de: "Flaggschiff", fr: "Phare", es: "Insignia", zh: "旗舰", ja: "最上位", ko: "플래그십")
+        }
+        return ""
+    }
+
+    static func subtitle(for modelId: String) -> String {
+        let mk = modelId.lowercased()
+        if mk.contains("lite") {
+            return JeffI18n.pick(
+                en: "Fast & light — quick everyday replies",
+                fa: "سبک و سریع — مناسب گفتگوهای روزمره",
+                ar: "سريع وخفيف — للردود اليومية السريعة",
+                tr: "Hızlı ve hafif — günlük yanıtlar için ideal",
+                ru: "Лёгкий и быстрый — для ежедневных вопросов",
+                de: "Schnell & leicht — ideal für Alltagsfragen",
+                fr: "Rapide et léger — réponses du quotidien",
+                es: "Rápido y ligero — ideal para el día a día",
+                zh: "轻量高速 — 适合日常快速问答",
+                ja: "軽量・高速 — 日常の質問に最適",
+                ko: "가볍고 빠름 — 일상 대화에 최적"
+            )
+        }
+        if mk.contains("thund") {
+            return JeffI18n.pick(
+                en: "Smart & agile — balanced speed and quality",
+                fa: "چابک و متعادل — تعادل عالی سرعت و هوش",
+                ar: "ذكي وسريع — توازن ممتاز بين السرعة والجودة",
+                tr: "Akıllı ve çevik — dengeli hız ve kalite",
+                ru: "Умный и шустрый — баланс скорости и качества",
+                de: "Smart & agil — Tempo trifft Qualität",
+                fr: "Agile et précis — équilibre vitesse/qualité",
+                es: "Ágil e inteligente — equilibrio ideal",
+                zh: "敏捷均衡 — 兼顾速度与智能质量",
+                ja: "俊敏で高精度 — 速度と質のバランス",
+                ko: "민첩하고 균형잡힘 — 속도와 품질의 조화"
+            )
+        }
+        if mk.contains("max") {
+            return JeffI18n.pick(
+                en: "Deep & strong — coding, analysis & long docs",
+                fa: "سنگین و دقیق — کدنویسی، تحلیل و اسناد حجیم",
+                ar: "قوي ودقيق — للبرمجة والتحليل والملفات الطويلة",
+                tr: "Derin ve güçlü — kodlama, analiz ve belgeler",
+                ru: "Мощный и точный — код, анализ и длинные документы",
+                de: "Tief & stark — Coding, Analyse & lange Docs",
+                fr: "Approfondi — code, analyse et longs documents",
+                es: "Potente — código, análisis y documentos largos",
+                zh: "深度强力 — 编程、分析与长文档处理",
+                ja: "重厚・高精度 — 開発・分析・長文向け",
+                ko: "강력한 분석 — 코딩, 분석 및 긴 문서 처리"
+            )
+        }
+        if mk.contains("ultra") {
+            return JeffI18n.pick(
+                en: "Maximum power — complex tasks & deep reasoning",
+                fa: "حداکثر قدرت — پروژه‌های پیچیده و استدلال عمیق",
+                ar: "أقصى قوة — للمهام المعقدة والاستدلال العميق",
+                tr: "Maksimum güç — karmaşık görevler ve derin akıl yürütme",
+                ru: "Максимум мощности — сложные проекты и рассуждения",
+                de: "Maximale Power — komplexe Aufgaben & Reasoning",
+                fr: "Puissance maximale — tâches complexes & raisonnement",
+                es: "Máxima potencia — tareas complejas y razonamiento",
+                zh: "最强旗舰 — 复杂多步任务与深度推理",
+                ja: "最大性能 — 複雑なタスクと深い推論",
+                ko: "최고 성능 — 복잡한 작업과 깊은 추론"
+            )
+        }
+        return ""
+    }
+
+    static func symbol(for modelId: String) -> String {
+        let mk = modelId.lowercased()
+        if mk.contains("lite") { return "bolt.fill" }
+        if mk.contains("thund") { return "sparkles" }
+        if mk.contains("max") { return "cpu.fill" }
+        if mk.contains("ultra") { return "crown.fill" }
+        return "circle.fill"
+    }
+
+    static func tint(for modelId: String) -> Color {
+        let mk = modelId.lowercased()
+        if mk.contains("lite") { return Color(red: 0.20, green: 0.83, blue: 0.60) }
+        if mk.contains("thund") { return Color(red: 0.22, green: 0.74, blue: 0.97) }
+        if mk.contains("max") { return Color(red: 0.98, green: 0.60, blue: 0.24) }
+        if mk.contains("ultra") { return Color(red: 0.69, green: 0.51, blue: 0.98) }
+        return .blue
+    }
+}
+
+enum JeffErrorKind {
+    case planLimit
+    case rateLimit
+    case network
+    case auth
+    case server
+    case generic
+}
+
+enum JeffErrorPresenter {
+    static func classify(_ raw: String?) -> (kind: JeffErrorKind, message: String) {
+        let msg = (raw ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        let lower = msg.lowercased()
+        if lower.contains("402") || lower.contains("insufficient") || lower.contains("payment required")
+            || lower.contains("quota") || lower.contains("topup") || lower.contains("top up")
+            || lower.contains("cap reached") || lower.contains("plan limit")
+            || msg.contains("اعتبار") || msg.contains("کیف پول") || msg.contains("شارژ")
+            || (msg.contains("موجودی") && (msg.contains("کافی") || msg.contains("پایان") || msg.contains("تمام")))
+            || (msg.contains("سقف") && msg.contains("سهمیه")) {
+            return (.planLimit, JeffI18n.t("err_limit"))
+        }
+        if lower.contains("429") || lower.contains("rate limit") || lower.contains("too many")
+            || msg.contains("محدودیت") || msg.contains("تعداد درخواست") {
+            return (.rateLimit, JeffI18n.t("err_rate"))
+        }
+        if lower.contains("401") || lower.contains("403") || lower.contains("unauthorized")
+            || lower.contains("invalid api key") || lower.contains("session expired")
+            || msg.contains("منقضی") {
+            return (.auth, JeffI18n.t("err_auth"))
+        }
+        if lower.contains("timed out") || lower.contains("timeout") || lower.contains("offline")
+            || lower.contains("not connected") || lower.contains("cannot connect") || lower.contains("network")
+            || lower.contains("dns") || lower.contains("ssl")
+            || msg.contains("اینترنت") || msg.contains("شبکه") || msg.contains("اتصال") || msg.contains("زمان اتصال") {
+            return (.network, JeffI18n.t("err_network"))
+        }
+        if lower.contains("500") || lower.contains("502") || lower.contains("503") || lower.contains("504")
+            || lower.contains("overloaded") || lower.contains("unavailable") || lower.contains("bad gateway")
+            || msg.contains("در دسترس نیست") || msg.contains("شلوغ") {
+            return (.server, JeffI18n.t("err_server"))
+        }
+        return (.generic, JeffI18n.t("err_generic"))
+    }
+}
+
+struct JeffInlineErrorCard: View {
+    let rawError: String
+    var autoRetryAttempt: Int = 0
+    var autoRetryCountdown: Int = 0
+    var onRetry: (() -> Void)? = nil
+
+    var body: some View {
+        let info = JeffErrorPresenter.classify(rawError)
+        let isLimit = info.kind == .planLimit
+        let accent: Color = isLimit ? Color(red: 0.96, green: 0.72, blue: 0.36) : Color.red
+
+        VStack(alignment: .leading, spacing: 9) {
+            HStack(alignment: .top, spacing: 8) {
+                Image(systemName: isLimit ? "sparkles.rectangle.stack.fill" : "exclamationmark.triangle.fill")
+                    .font(.system(size: 13, weight: .semibold))
+                    .foregroundStyle(accent)
+                    .padding(.top, 1)
+                Text(info.message)
+                    .font(.system(size: 12.5, weight: .medium))
+                    .foregroundStyle(ChatColors.primaryText.opacity(0.92))
+                    .fixedSize(horizontal: false, vertical: true)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }
+
+            HStack(spacing: 8) {
+                if isLimit {
+                    Button {
+                        NotificationCenter.default.post(name: .jeffOpenSubscriptionSheet, object: nil)
+                    } label: {
+                        HStack(spacing: 5) {
+                            Image(systemName: "arrow.up.circle.fill")
+                                .font(.system(size: 12, weight: .semibold))
+                            Text(JeffI18n.t("upgrade"))
+                                .font(.system(size: 12, weight: .bold))
+                        }
+                        .foregroundStyle(Color(red: 0x0B/255, green: 0x12/255, blue: 0x1A/255))
+                        .padding(.horizontal, 14)
+                        .padding(.vertical, 6)
+                        .background(accent, in: Capsule())
+                    }
+                    .buttonStyle(.plain)
+                }
+
+                if autoRetryAttempt > 0 {
+                    Text("\(JeffI18n.t("retry")) \(autoRetryCountdown)s (\(autoRetryAttempt)/\(AIChatViewModel.retryDelays.count))")
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(.secondary)
+                        .padding(.horizontal, 12)
+                        .padding(.vertical, 6)
+                        .background(Color.secondary.opacity(0.14), in: Capsule())
+                } else if let onRetry {
+                    Button(action: onRetry) {
+                        HStack(spacing: 4) {
+                            Image(systemName: "arrow.clockwise")
+                                .font(.system(size: 11, weight: .semibold))
+                            Text(JeffI18n.t("retry"))
+                                .font(.system(size: 12, weight: .semibold))
+                        }
+                        .foregroundStyle(ChatColors.primaryText)
+                        .padding(.horizontal, 12)
+                        .padding(.vertical, 6)
+                        .background(Color.primary.opacity(0.12), in: Capsule())
+                    }
+                    .buttonStyle(.plain)
+                }
+                Spacer(minLength: 0)
+            }
+        }
+        .padding(12)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(accent.opacity(0.11), in: RoundedRectangle(cornerRadius: 14))
+        .overlay(RoundedRectangle(cornerRadius: 14).stroke(accent.opacity(0.28), lineWidth: 1))
+        .environment(\.layoutDirection, JeffI18n.isRTL ? .rightToLeft : .leftToRight)
+        .contextMenu {
+            Button {
+                UIPasteboard.general.string = rawError
+            } label: {
+                Label(AppLocalized("Copy Error"), systemImage: "doc.on.doc")
+            }
+        }
+    }
+}
+
 enum JeffL10n {
     static var isPersian: Bool {
         let appLang = UserDefaults.standard.string(forKey: "appLanguage") ?? ""
@@ -12,17 +556,7 @@ enum JeffL10n {
         return Locale.preferredLanguages.first?.lowercased().hasPrefix("fa") == true
     }
 
-    static func t(_ en: String, fa: String) -> String {
-        isPersian ? fa : en
-    }
-
-    static func formatBalance(_ wallet: JeffWalletInfo) -> String {
-        let nf = NumberFormatter()
-        nf.numberStyle = .decimal
-        nf.locale = Locale(identifier: isPersian ? "fa_IR" : "en_US")
-        let num = nf.string(from: NSNumber(value: wallet.balanceToman)) ?? "\(wallet.balanceToman)"
-        return isPersian ? "\(num) تومان" : "\(num) Toman"
-    }
+    static func t(_ en: String, fa: String) -> String { JeffI18n.pick(en: en, fa: fa) }
 
     static func formatValidity(_ raw: String) -> String {
         let clean = raw.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -59,51 +593,16 @@ enum JeffL10n {
 
     static func localizeError(_ raw: String?) -> String {
         let msg = raw?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-        if msg.isEmpty {
-            return t("Something went wrong. Please try again.", fa: "مشکلی پیش آمد. لطفاً دوباره تلاش کنید.")
-        }
-        if isPersian { return msg }
-        let hasPersian = msg.unicodeScalars.contains { $0.value >= 0x0600 && $0.value <= 0x06FF }
-        guard hasPersian else { return msg }
-
-        if msg.contains("فاصله") || msg.contains("Space") {
-            return "Password cannot contain spaces."
-        }
-        if msg.contains("کیبورد") || msg.contains("فارسی") || msg.contains("ایموجی") {
-            return "Password must use English letters, numbers, and standard symbols only (switch keyboard to English)."
-        }
-
-        if msg.contains("زمان اتصال") || msg.contains("طول کشید") {
-            return "Connection timed out. Please check your internet and try again."
-        }
-        if msg.contains("امن") || msg.lowercased().contains("ssl") {
-            return "Secure connection failed. Please check your device clock or VPN."
-        }
-        if msg.contains("در دسترس نیست") || msg.contains("بروزرسانی") || msg.contains("شلوغ") {
-            return "Jeff server is temporarily unavailable. Please try again shortly."
-        }
-        if msg.contains("کد") && (msg.contains("نادرست") || msg.contains("اشتباه") || msg.contains("منقضی") || msg.contains("نامعتبر")) {
-            return "Invalid or expired verification code."
-        }
-        if (msg.contains("رمز") || msg.contains("گذرواژه")) && (msg.contains("نادرست") || msg.contains("اشتباه") || msg.contains("نامعتبر") || msg.contains("صحیح نیست")) {
-            return "Incorrect email or password."
-        }
-        if msg.contains("ایمیل") && (msg.contains("تکراری") || msg.contains("ثبت") || msg.contains("وجود")) {
-            return "This email is already registered."
-        }
-        if msg.contains("یافت") || msg.contains("پیدا") {
-            return "Account not found."
-        }
-        if msg.contains("مسدود") || msg.contains("بن") {
-            return "Your account has been suspended."
-        }
-        if msg.contains("محدودیت") || msg.contains("تعداد") || msg.contains("صبر") {
-            return "Too many attempts. Please wait a moment and try again."
-        }
-        if msg.contains("اینترنت") || msg.contains("شبکه") || msg.contains("اتصال") {
-            return "Unable to reach Jeff servers. Please check your internet connection."
-        }
-        return "Something went wrong. Please try again."
+        if msg.isEmpty { return JeffI18n.t("err_generic") }
+        let lower = msg.lowercased()
+        if msg.contains("فاصله") || lower.contains("space") { return JeffI18n.pick(en: "Password cannot contain spaces.", fa: "رمز عبور نباید فاصله داشته باشد.") }
+        if msg.contains("کیبورد") || msg.contains("ایموجی") { return JeffI18n.pick(en: "Use English letters, numbers, and symbols only.", fa: "لطفاً فقط از حروف و اعداد انگلیسی استفاده کنید.") }
+        if msg.contains("کد") && (msg.contains("نادرست") || msg.contains("اشتباه") || msg.contains("منقضی") || msg.contains("نامعتبر")) { return JeffI18n.pick(en: "Invalid or expired verification code.", fa: "کد تأیید نامعتبر یا منقضی شده است.") }
+        if (msg.contains("رمز") || msg.contains("گذرواژه")) && (msg.contains("نادرست") || msg.contains("اشتباه") || msg.contains("نامعتبر") || msg.contains("صحیح نیست")) { return JeffI18n.pick(en: "Incorrect email or password.", fa: "ایمیل یا رمز عبور اشتباه است.") }
+        if msg.contains("ایمیل") && (msg.contains("تکراری") || msg.contains("ثبت") || msg.contains("وجود")) { return JeffI18n.pick(en: "This email is already registered.", fa: "این ایمیل قبلاً ثبت شده است.") }
+        if msg.contains("یافت") || msg.contains("پیدا") { return JeffI18n.pick(en: "Account not found.", fa: "حساب کاربری یافت نشد.") }
+        if msg.contains("مسدود") || msg.contains("بن") { return JeffI18n.pick(en: "Your account has been suspended.", fa: "حساب کاربری شما مسدود شده است.") }
+        return JeffErrorPresenter.classify(msg).message
     }
 
     static func normalizeDigits(_ raw: String) -> String {

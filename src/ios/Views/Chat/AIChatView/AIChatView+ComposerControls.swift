@@ -545,10 +545,10 @@ struct JeffModeTogglePillView: View {
     private var isFa: Bool { JeffL10n.isPersian }
     var body: some View {
         HStack(spacing: 2) {
-            modeBtn(title: isFa ? "چت" : "Chat", icon: "bubble.left", selected: !mgr.isDoMode) {
+            modeBtn(title: JeffI18n.t("mode_chat"), icon: "bubble.left", selected: !mgr.isDoMode) {
                 if mgr.isDoMode { withAnimation(.spring(response: 0.25, dampingFraction: 0.85)) { mgr.mode = .chat } }
             }
-            modeBtn(title: isFa ? "انجام" : "Do", icon: "terminal", selected: mgr.isDoMode) {
+            modeBtn(title: JeffI18n.t("mode_do"), icon: "sparkles", selected: mgr.isDoMode) {
                 if !mgr.isDoMode { withAnimation(.spring(response: 0.25, dampingFraction: 0.85)) { mgr.mode = .doMode } }
             }
         }

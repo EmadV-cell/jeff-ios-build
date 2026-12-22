@@ -799,73 +799,12 @@ struct ChatMessageRow: View {
 
     @ViewBuilder
     private func inlineError(_ error: String) -> some View {
-        HStack(alignment: .center, spacing: 8) {
-            HStack(spacing: 6) {
-                Image(systemName: "exclamationmark.triangle.fill")
-                    .font(.caption)
-                    .foregroundStyle(.red)
-                // [T-error-detail-visible issue #368] Was lineLimit(2), which
-                // could not show the reason at all: a group failure composes one
-                // "⚠️ <model> (<instance>): <reason>" line per attempted entry and
-                // appends the real upstream description LAST
-                // (groupExhaustedError, AIChatViewModel+Fallback.swift). Two lines
-                // were spent on trail lines, so an upstream 400 such as
-                // "reasoning_text … must be passed back" was always clipped —
-                // measured on-simulator at 280pt and 340pt, where even a
-                // single-entry trail cut the sentence mid-phrase.
-                //
-                // 8 lines fits a 3-4 entry trail plus the description at .caption.
-                // Not tap-to-expand: these rows live in a self-sizing collection
-                // view whose layout caches heights, so growing a cell in place
-                // needs an explicit invalidateHeight round trip (see the
-                // stale-height family in CollectionViewMessageListV3). A static
-                // limit is measured correctly at first layout and cannot desync.
-                Text(error)
-                    .font(.caption)
-                    .foregroundStyle(.red)
-                    .lineLimit(8)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .textSelection(.enabled)
-            }
-            .contentShape(Rectangle())
-            .contextMenu {
-                Button {
-                    UIPasteboard.general.string = error
-                } label: {
-                    Label(AppLocalized("Copy Error"), systemImage: "doc.on.doc")
-                }
-            }
-
-            Spacer()
-
-            if autoRetryAttempt > 0 {
-                Text("Retry in \(autoRetryCountdown)s (\(autoRetryAttempt)/\(AIChatViewModel.retryDelays.count))")
-                    .font(.caption.weight(.semibold))
-                    .foregroundStyle(.secondary)
-                    .padding(.horizontal, 12)
-                    .padding(.vertical, 6)
-                    .background(Color.secondary.opacity(0.12))
-                    .clipShape(Capsule())
-            } else if let onRetry {
-                Button(action: onRetry) {
-                    HStack(spacing: 4) {
-                        Image(systemName: "arrow.clockwise")
-                            .font(.caption.weight(.semibold))
-                        Text("Retry")
-                            .font(.caption.weight(.semibold))
-                    }
-                    .foregroundStyle(ChatColors.primaryText)
-                    .padding(.horizontal, 12)
-                    .padding(.vertical, 6)
-                    .background(ChatColors.primaryText.opacity(0.15))
-                    .clipShape(Capsule())
-                }
-            }
-        }
-        .padding(10)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Color.red.opacity(0.12))
-        .clipShape(RoundedRectangle(cornerRadius: 10))
+        JeffInlineErrorCard(
+            rawError: error,
+            autoRetryAttempt: autoRetryAttempt,
+            autoRetryCountdown: autoRetryCountdown,
+            onRetry: onRetry
+        )
     }
 
     private var resumeBanner: some View {

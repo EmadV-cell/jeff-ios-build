@@ -79,6 +79,7 @@ import androidx.compose.runtime.collectAsState
 import ir.jefflab.app.jeff.JeffLabAuthManager
 import ir.jefflab.app.ui.components.openExternalUrl
 import ir.jefflab.app.i18n.uppercaseForDisplay
+import ir.jefflab.app.ui.jeff.JeffI18n
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -160,7 +161,7 @@ fun SettingsScreen(
                     val who = jeffAuth.user?.email?.ifBlank { jeffAuth.user?.name }
                         ?: stringResource(R.string.jeff_account_connected)
                     val w = jeffAuth.wallet
-                    if (w != null) "$who · ${ir.jefflab.app.ui.jeff.formatJeffBalance(context, w)}" else who
+                    who
                 } else {
                     stringResource(R.string.jeff_account_subtitle)
                 }
@@ -173,10 +174,10 @@ fun SettingsScreen(
                     onClick = onProvidersClick,
                 )
                 SettingsItem(
-                    icon = Icons.Outlined.AccountBalanceWallet,
-                    iconColor = Color(0xFF34C759),
-                    title = stringResource(R.string.jeff_charge_title),
-                    subtitle = stringResource(R.string.jeff_charge_shortcut_subtitle),
+                    icon = Icons.Outlined.AutoAwesome,
+                    iconColor = Color(0xFF38BDF8),
+                    title = JeffI18n.t(context, "subscription"),
+                    subtitle = JeffI18n.t(context, "subscription_sub"),
                     onClick = { showJeffChargeDialog = true },
                 )
                 if (showJeffChargeDialog) {
