@@ -100,7 +100,6 @@ extension AIChatView {
                     modelId: vm.selectedModel.id,
                     onSelectPrompt: { txt in
                         vm.inputText = txt
-                        inputFocused = true
                     }
                 )
                 .padding(.horizontal, 18)

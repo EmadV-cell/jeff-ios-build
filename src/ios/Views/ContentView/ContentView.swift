@@ -771,11 +771,7 @@ struct ContentView: View {
                 switchToSession(sessionId)
             }
         }
-        .fullScreenCover(isPresented: $showTerminal) {
-            NavigationStack {
-                ISHTerminalView(showCloseButton: true)
-            }
-        }
+        .onChange(of: showTerminal) { v in if v { showTerminal = false } }
         // [T-crash-breadcrumbs] Toolbar sheets and the terminal cover: which
         // one is up (an enum name), and when it goes away.
         .onChange(of: activeToolSheet) { sheet in

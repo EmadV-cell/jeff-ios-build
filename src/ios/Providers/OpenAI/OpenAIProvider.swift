@@ -1006,7 +1006,7 @@ final class OpenAIProvider: LLMProvider {
 
         request.httpMethod = "POST"
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        request.setValue(JeffModeManager.currentWireValue, forHTTPHeaderField: "X-Jeff-Mode")
+        request.setValue(JeffModeStore.currentWireValue, forHTTPHeaderField: "X-Jeff-Mode")
         for (key, value) in extraHeaders {
             request.setValue(value, forHTTPHeaderField: key)
         }
@@ -1173,7 +1173,7 @@ final class OpenAIProvider: LLMProvider {
         var request = URLRequest(url: url)
         request.httpMethod = "POST"
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        request.setValue(JeffModeManager.currentWireValue, forHTTPHeaderField: "X-Jeff-Mode")
+        request.setValue(JeffModeStore.currentWireValue, forHTTPHeaderField: "X-Jeff-Mode")
 
         let token = try await getToken()
         applyKeyAuth(&request, token: token)
@@ -1196,7 +1196,7 @@ final class OpenAIProvider: LLMProvider {
             "model": model.id,
             "messages": allMessages,
             "stream": stream,
-            "jeff_mode": JeffModeManager.currentWireValue,
+            "jeff_mode": JeffModeStore.currentWireValue,
         ]
         if !useOpenRouterCompat && stream {
             body["stream_options"] = ["include_usage": true]
@@ -1207,7 +1207,7 @@ final class OpenAIProvider: LLMProvider {
         if needsOpenRouterAnthropicCacheControl {
             body["cache_control"] = ["type": "ephemeral"]
         }
-        if JeffModeManager.currentIsDoMode, let tools, !tools.isEmpty {
+        if JeffModeStore.currentIsDoMode, let tools, !tools.isEmpty {
             body["tools"] = tools
         }
         // [T-model-use-chat-passthrough GH#72] Merge user-supplied extra body
@@ -1282,7 +1282,7 @@ final class OpenAIProvider: LLMProvider {
         var request = URLRequest(url: url)
         request.httpMethod = "POST"
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        request.setValue(JeffModeManager.currentWireValue, forHTTPHeaderField: "X-Jeff-Mode")
+        request.setValue(JeffModeStore.currentWireValue, forHTTPHeaderField: "X-Jeff-Mode")
 
         let token = try await getToken()
         applyKeyAuth(&request, token: token)
@@ -1347,7 +1347,7 @@ final class OpenAIProvider: LLMProvider {
         if let sys = systemPrompt, !sys.isEmpty {
             body["instructions"] = sys
         }
-        if JeffModeManager.currentIsDoMode, let tools, !tools.isEmpty {
+        if JeffModeStore.currentIsDoMode, let tools, !tools.isEmpty {
             body["tools"] = tools
             body["tool_choice"] = "auto"
         }
@@ -1704,7 +1704,7 @@ final class OpenAIProvider: LLMProvider {
         request.httpMethod = method
         request.timeoutInterval = 600
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        request.setValue(JeffModeManager.currentWireValue, forHTTPHeaderField: "X-Jeff-Mode")
+        request.setValue(JeffModeStore.currentWireValue, forHTTPHeaderField: "X-Jeff-Mode")
         let token = try await getToken()
         applyKeyAuth(&request, token: token)
         for (k, v) in extraHeaders { request.setValue(v, forHTTPHeaderField: k) }
@@ -1781,7 +1781,7 @@ final class OpenAIProvider: LLMProvider {
         var request = URLRequest(url: url)
         request.httpMethod = "POST"
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        request.setValue(JeffModeManager.currentWireValue, forHTTPHeaderField: "X-Jeff-Mode")
+        request.setValue(JeffModeStore.currentWireValue, forHTTPHeaderField: "X-Jeff-Mode")
         // [T-image-gen-timeout] 600s, not 120s. URLRequest.timeoutInterval
         // OVERRIDES the session's timeoutIntervalForRequest, so even though
         // this call now runs on streamingSession (600s), a per-request 120s

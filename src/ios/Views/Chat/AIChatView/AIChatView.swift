@@ -1214,7 +1214,7 @@ struct AIChatView: View {
                 }
             }
         }
-        .fullScreenCover(isPresented: $showTerminal) {
+        .fullScreenCover(isPresented: .constant(false)) {
             terminalInitCommand = nil
         } content: {
             NavigationStack {

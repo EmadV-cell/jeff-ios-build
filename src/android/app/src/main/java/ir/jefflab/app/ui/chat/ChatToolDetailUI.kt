@@ -409,14 +409,9 @@ internal fun ToolDetailSheet(
                                 // live / historical agent conversation.
                                 if (agentChildId != null) onOpenAgentTranscript?.invoke(agentChildId)
                             } else if (isShellTool) {
-                                val command = extractShellCommand(toolArgsForAction, block)
-                                if (command.isNotBlank() && command != "Shell command") {
-                                    AppLogger.info(
-                                        "ChatScreen",
-                                        "opening terminal with prefill: ${command.take(120)}",
-                                    )
-                                    onDismiss()
-                                    onOpenTerminalWithCommand(command)
+                                if (block.content.isNotEmpty()) {
+                                    clipboardManager.setText(AnnotatedString(block.content))
+                                    copyDone = true
                                 }
                             } else if (hasBrowserUrl) {
                                 // Mirror iOS ToolLiveSheet: nav-bar globe

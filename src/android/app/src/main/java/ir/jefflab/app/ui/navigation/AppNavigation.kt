@@ -1414,6 +1414,8 @@ fun AppNavigation(
             val context = androidx.compose.ui.platform.LocalContext.current
             val initCommand = backStackEntry.arguments?.getString("initCommand")
             val sessionId = backStackEntry.arguments?.getString("sessionId")
+            androidx.compose.runtime.LaunchedEffect(Unit) { navController.popBackStack() }
+            if (false) {
             val session = remember { TerminalSession(context.applicationContext) }
             TerminalScreen(
                 terminalSession = session,

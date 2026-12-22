@@ -3268,17 +3268,7 @@ fun ChatScreen(
                                 },
                             )
                             JeffLabMenuDivider()
-                            // Open Terminal (iOS parity) — session-bound, starts in /var/jeff
-                            DropdownMenuItem(
-                                text = { Text(stringResource(R.string.chat_menu_open_terminal)) },
-                                onClick = {
-                                    showChatMenu = false
-                                    onOpenTerminal()
-                                },
-                                leadingIcon = {
-                                    MenuItemIcon(Icons.Outlined.Terminal)
-                                },
-                            )
+                            // Terminal locked behind the scenes
                             // Open Browser (iOS parity)
                             DropdownMenuItem(
                                 text = { Text(stringResource(R.string.chat_menu_open_browser)) },
@@ -3290,6 +3280,7 @@ fun ChatScreen(
                                     MenuItemIcon(Icons.Outlined.Language)
                                 },
                             )
+                            if (ir.jefflab.app.jeff.JeffModeManager.isDoMode()) {
                             // Browse Chat Files (iOS parity) — opens file browser at /var/jeff
                             DropdownMenuItem(
                                 text = { Text(stringResource(R.string.chat_menu_browse_chat_files)) },
@@ -3301,6 +3292,7 @@ fun ChatScreen(
                                     MenuItemIcon(Icons.Outlined.Folder)
                                 },
                             )
+                            }
                             JeffLabMenuDivider()
                             // Session Skills (iOS parity)
                             if (skillRepository != null) {
@@ -5231,6 +5223,21 @@ fun ChatScreen(
                 )
                 } // Box (selection scope)
                 } // CompositionLocalProvider
+
+                if (messages.isEmpty() && !enteringSession && !isStreaming) {
+                    Box(
+                        modifier = Modifier
+                            .align(Alignment.Center)
+                            .fillMaxWidth()
+                            .padding(bottom = 96.dp),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        ir.jefflab.app.jeff.JeffEmptyModelSuggestions(
+                            modelId = modelName.ifBlank { "jeff-4.0-lite" },
+                            onPick = { picked -> viewModel.setInputText(picked) },
+                        )
+                    }
+                }
 
                 // [T-android-session-entering-dots] Entry "…". Fades in after a
                 // short delay so a session that opens at once never flashes it.

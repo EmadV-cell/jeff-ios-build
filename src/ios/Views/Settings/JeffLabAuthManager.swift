@@ -1442,7 +1442,17 @@ struct JeffActiveSubscription: Equatable {
     var videoAccessLabel: String
 }
 
-// MARK: - Jeff 4.0 Mode Manager (Do = Full Agentic / Chat = Pure Lightweight Chat)
+// MARK: - Jeff 4.0 Mode Manager (Thread-Safe & Zero Concurrency Warnings)
+public enum JeffModeStore {
+    public static let defaultsKey = "jeff_chat_mode_v4"
+    public static var currentWireValue: String {
+        UserDefaults.standard.string(forKey: defaultsKey) ?? "do"
+    }
+    public static var currentIsDoMode: Bool {
+        currentWireValue == "do"
+    }
+}
+
 enum JeffChatMode: String, CaseIterable {
     case doMode = "do"
     case chat = "chat"
@@ -1451,30 +1461,20 @@ enum JeffChatMode: String, CaseIterable {
 @MainActor
 final class JeffModeManager: ObservableObject {
     static let shared = JeffModeManager()
-    private static let defaultsKey = "jeff_chat_mode_v4"
 
     @Published var mode: JeffChatMode {
         didSet {
-            UserDefaults.standard.set(mode.rawValue, forKey: Self.defaultsKey)
+            UserDefaults.standard.set(mode.rawValue, forKey: JeffModeStore.defaultsKey)
         }
     }
 
     private init() {
-        let raw = UserDefaults.standard.string(forKey: Self.defaultsKey) ?? "do"
+        let raw = UserDefaults.standard.string(forKey: JeffModeStore.defaultsKey) ?? "do"
         self.mode = raw == "chat" ? .chat : .doMode
     }
 
     var isDoMode: Bool { mode == .doMode }
     var wireValue: String { mode.rawValue }
-
-    nonisolated static var currentWireValue: String {
-        let raw = UserDefaults.standard.string(forKey: defaultsKey) ?? "do"
-        return raw == "chat" ? "chat" : "do"
-    }
-
-    nonisolated static var currentIsDoMode: Bool {
-        currentWireValue == "do"
-    }
 
     func toggle() {
         mode = isDoMode ? .chat : .doMode

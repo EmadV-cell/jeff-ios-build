@@ -1071,26 +1071,7 @@ fun SessionListScreen(
                                     )
                                     JeffLabMenuDivider()
                                 }
-                                DropdownMenuItem(
-                                    text = { Text(stringResource(R.string.sessionlist_shell_terminal)) },
-                                    onClick = {
-                                        showOverflowMenu = false
-                                        onTerminalClick()
-                                    },
-                                    leadingIcon = {
-                                        Icon(Icons.Outlined.Terminal, contentDescription = null)
-                                    },
-                                )
-                                DropdownMenuItem(
-                                    text = { Text(stringResource(R.string.sessionlist_rootfs_management)) },
-                                    onClick = {
-                                        showOverflowMenu = false
-                                        onRootfsClick()
-                                    },
-                                    leadingIcon = {
-                                        Icon(Icons.Outlined.Settings, contentDescription = null)
-                                    },
-                                )
+                                // Shell Terminal & Rootfs hidden behind the scenes
                                 JeffLabMenuDivider()
                                 DropdownMenuItem(
                                     text = { Text(stringResource(R.string.sessionlist_open_browser)) },

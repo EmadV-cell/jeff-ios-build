@@ -413,6 +413,7 @@ object JeffLabAuthManager {
     suspend fun syncAndProvision(
         context: Context,
         providerRepository: ProviderRepository?,
+        silent: Boolean = false,
     ): Boolean = withContext(Dispatchers.IO) {
         if (providerRepository != null) lastProviderRepository = providerRepository
         init(context)
@@ -432,7 +433,7 @@ object JeffLabAuthManager {
         _state.value = _state.value.copy(
             initialized = true,
             hasSavedSession = true,
-            loading = true,
+            loading = if (silent) _state.value.loading else true,
             lastError = null,
             startupErrorType = JeffNetworkErrorType.NONE,
             startupErrorMessage = null,

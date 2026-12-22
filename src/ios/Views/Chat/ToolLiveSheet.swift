@@ -1332,7 +1332,7 @@ struct ToolLiveSheet: View {
                     }
                     .accessibilityLabel(AppLocalized("Open live agent conversation"))
                     .accessibilityIdentifier("agentTranscriptButton")
-                } else {
+                } else if false {
                     Button { showTerminal = true } label: {
                         toolIcon
                             .font(.system(size: 14))

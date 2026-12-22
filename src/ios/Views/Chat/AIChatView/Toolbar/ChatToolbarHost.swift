@@ -351,9 +351,7 @@ private struct ChatTrailingMenu: View, Equatable {
                 Divider()
             }
 
-            Button { onOpenTerminal() } label: {
-                Label(AppLocalized("Open Terminal"), systemImage: "terminal")
-            }
+            // Open Terminal locked behind the scenes
 
             Button { onOpenBrowser() } label: {
                 Label(AppLocalized("Open Browser"), systemImage: "globe")
@@ -680,8 +678,7 @@ struct ChatTrailingMenuButton: UIViewRepresentable {
         }
 
         groups.append(UIMenu(options: .displayInline, children: [
-            UIAction(title: AppLocalized("Open Terminal"),
-                     image: UIImage(systemName: "terminal")) { _ in coordinator.parent.onOpenTerminal() },
+            // Open Terminal locked behind the scenes
             UIAction(title: AppLocalized("Open Browser"),
                      image: UIImage(systemName: "globe")) { _ in coordinator.parent.onOpenBrowser() },
             UIAction(title: AppLocalized("Browse Chat Files"),

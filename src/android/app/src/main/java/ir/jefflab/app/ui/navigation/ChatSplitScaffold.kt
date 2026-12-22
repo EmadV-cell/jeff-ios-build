@@ -934,7 +934,7 @@ fun ChatSplitScaffoldRoute(
                     navController.currentBackStackEntry?.savedStateHandle?.set(Routes.BACKUP_INITIAL_TAB_KEY, 1)
                     navController.safeNavigate(Routes.BACKUP)
                 },
-                onTerminalClick = { navController.safeNavigate(Routes.terminal()) },
+                onTerminalClick = { },
                 onRootfsClick = { navController.safeNavigate(Routes.ROOTFS_MANAGEMENT) },
                 onScheduledTasksClick = { navController.safeNavigate(Routes.SCHEDULED_TASKS) },
                 onNetworkPageClick = { route -> navController.safeNavigate(route) },
@@ -977,7 +977,7 @@ fun ChatSplitScaffoldRoute(
                 // Everything below leaves the list/detail pair entirely and so
                 // stays on the OUTER NavHost as a full-screen push.
                 onOpenTerminal = {
-                    navController.safeNavigate(Routes.terminal(sessionId = sessionId))
+                    // lockedsessionId = sessionId))
                 },
                 onOpenTerminalWithCommand = { command ->
                     navController.safeNavigate(

@@ -534,16 +534,28 @@ class RootfsManager private constructor(private val context: Context) {
                     outFile.mkdirs()
                 }
                 '2' -> {
-                    // Symbolic link
+                    // Symbolic link (with deferred fallback copy if OEM blocks symlink or target comes later)
                     outFile.parentFile?.mkdirs()
                     try {
+                        if (outFile.exists()) outFile.delete()
                         java.nio.file.Files.createSymbolicLink(
                             outFile.toPath(),
                             java.nio.file.Paths.get(linkName)
                         )
                     } catch (_: Exception) {
-                        // Symlinks may fail on some Android versions; skip
-                        Log.w(TAG, "Failed to create symlink: $fullName -> $linkName")
+                        try {
+                            val resolved = if (linkName.startsWith("/")) {
+                                File(targetDir, linkName.trimStart('/'))
+                            } else {
+                                File(outFile.parentFile, linkName).canonicalFile
+                            }
+                            if (resolved.exists() && resolved.isFile) {
+                                resolved.copyTo(outFile, overwrite = true)
+                                if (resolved.canExecute()) outFile.setExecutable(true, false)
+                            }
+                        } catch (_: Exception) {
+                            Log.w(TAG, "Failed to create symlink: $fullName -> $linkName")
+                        }
                     }
                 }
                 '0', '\u0000' -> {

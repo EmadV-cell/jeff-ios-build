@@ -372,16 +372,7 @@ extension ContentView {
         ToolbarItem(placement: .topBarTrailing) {
             if !isSelecting {
                 Menu {
-                    Button {
-                        showTerminal = true
-                    } label: {
-                        Label("Shell Terminal", systemImage: "terminal")
-                    }
-                    Button {
-                        activeToolSheet = .rootfsManagement
-                    } label: {
-                        Label("Rootfs Management", systemImage: "externaldrive")
-                    }
+                    // Shell Terminal & Rootfs Management locked behind the scenes
                     Divider()
                     Button {
                         activeToolSheet = .browser

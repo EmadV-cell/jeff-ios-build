@@ -175,6 +175,12 @@ android {
         buildConfig = true
     }
 
+    packaging {
+        jniLibs {
+            useLegacyPackaging = true
+        }
+    }
+
     androidResources {
         noCompress += listOf("tar.gz", "proot-aarch64")
     }
