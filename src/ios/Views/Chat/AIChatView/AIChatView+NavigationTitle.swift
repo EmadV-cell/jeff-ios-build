@@ -244,8 +244,37 @@ extension AIChatView {
         _ = isGroupBound
         _ = quotaLow
 
-        return VStack(spacing: 1) {
-            // ChatGPT-style top selector: "Jeff <Model> ⌄" — tap anywhere to pick model
+        return HStack(spacing: 8) {
+            // Left: Session title (or "Jeff" for draft)
+            if let title = sessionTitle, !title.isEmpty {
+                Button {
+                    if let s = titlePillSession { titlePillEditSession = s }
+                } label: {
+                    Text(title)
+                        .font(.system(size: legacyLayout ? 15 : 16, weight: .semibold))
+                        .foregroundStyle(ChatColors.primaryText)
+                        .lineLimit(1)
+                        .truncationMode(.tail)
+                }
+                .buttonStyle(.plain)
+                .disabled(!canEditTitle)
+                .layoutPriority(0)
+            } else {
+                Text("Jeff")
+                    .font(.system(size: legacyLayout ? 15 : 16, weight: .semibold))
+                    .foregroundStyle(ChatColors.primaryText)
+                    .lineLimit(1)
+                    .layoutPriority(0)
+            }
+
+            Spacer(minLength: 6)
+
+            if showThinking {
+                thinkingLevelBadge
+                    .fixedSize()
+            }
+
+            // Right: Upgrade pill (free plan) OR Model selector pill (upgraded plan)
             JeffNavModelOrUpgradeControl(
                 isAuthed: isAuthed,
                 instanceId: currentEntry?.providerInstanceId,
@@ -262,37 +291,13 @@ extension AIChatView {
                 }
             ) {
                 Image(systemName: "chevron.down")
-                        .font(.system(size: 10, weight: .semibold))
-                        .foregroundStyle(ChatColors.tertiaryText)
+                    .font(.system(size: 10, weight: .semibold))
+                    .foregroundStyle(ChatColors.tertiaryText)
             }
-            .accessibilityElement(children: .ignore)
-            .accessibilityLabel(Text(cleanModel.isEmpty ? "Jeff" : "Jeff \(cleanModel)"))
-            .accessibilityHint(Text("Opens the model picker", comment: "VoiceOver hint for the model picker button"))
-            .accessibilityAddTraits(.isButton)
-
-            if sessionTitle != nil || showThinking {
-                HStack(spacing: 6) {
-                    if let title = sessionTitle {
-                        Button {
-                            if let s = titlePillSession { titlePillEditSession = s }
-                        } label: {
-                            Text(title)
-                                .font(.system(size: 11))
-                                .foregroundStyle(ChatColors.secondaryText)
-                                .lineLimit(1)
-                                .truncationMode(.tail)
-                        }
-                        .buttonStyle(.plain)
-                        .disabled(!canEditTitle)
-                    }
-                    if showThinking {
-                        thinkingLevelBadge
-                            .fixedSize()
-                    }
-                }
-                .padding(.bottom, legacyLayout ? 1 : 2)
-            }
+            .fixedSize(horizontal: true, vertical: false)
+            .layoutPriority(1)
         }
+        .frame(maxWidth: .infinity)
         .background(
             RoundedRectangle(cornerRadius: 8)
                 .fill(Color.red.opacity(0.35 * fallbackPulseOpacity))
@@ -449,11 +454,11 @@ private struct JeffNavModelOrUpgradeControl<Chevron: View>: View {
                         ru: "Улучшить", de: "Upgrade", fr: "Passer Pro", es: "Mejorar",
                         zh: "升级", ja: "アップグレード", ko: "업그레이드"
                     ))
-                    .font(.system(size: 13.5, weight: .semibold))
+                    .font(.system(size: 13, weight: .semibold))
                     .lineLimit(1)
                 }
                 .foregroundStyle(Color(red: 0.22, green: 0.74, blue: 0.97))
-                .padding(.horizontal, 13)
+                .padding(.horizontal, 12)
                 .padding(.vertical, 6)
                 .background(Color(red: 0.22, green: 0.74, blue: 0.97).opacity(0.16), in: Capsule())
             }
@@ -462,17 +467,10 @@ private struct JeffNavModelOrUpgradeControl<Chevron: View>: View {
             Button(action: onTapModel) {
                 HStack(spacing: 5) {
                     ModelQuotaStatusDot(isAuthed: isAuthed, instanceId: instanceId, modelId: modelId)
-                    Text("Jeff")
-                        .font(.system(size: legacyLayout ? 15 : 17, weight: .semibold))
+                    Text(cleanModel.isEmpty ? "4.0 Lite" : cleanModel)
+                        .font(.system(size: legacyLayout ? 12.5 : 13.5, weight: .semibold))
                         .foregroundStyle(ChatColors.primaryText)
                         .lineLimit(1)
-                    if !cleanModel.isEmpty {
-                        Text(cleanModel)
-                            .font(.system(size: legacyLayout ? 13 : 15, weight: .medium))
-                            .foregroundStyle(ChatColors.secondaryText)
-                            .lineLimit(1)
-                            .truncationMode(.tail)
-                    }
                     if let symbol = speedSymbol {
                         Image(systemName: symbol)
                             .resizable()
@@ -483,8 +481,12 @@ private struct JeffNavModelOrUpgradeControl<Chevron: View>: View {
                     }
                     chevron()
                 }
+                .padding(.horizontal, 11)
+                .padding(.vertical, 6)
+                .background(Color.primary.opacity(0.08), in: Capsule())
             }
             .buttonStyle(.plain)
+            .accessibilityHint(Text("Opens the model picker", comment: "VoiceOver hint for the model picker button"))
         }
     }
 }

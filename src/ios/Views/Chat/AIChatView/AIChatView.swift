@@ -1248,7 +1248,9 @@ struct AIChatView: View {
                 vm.browserTakeoverActive = true
             })
         }
-        .sheet(isPresented: $showJeffChargeSheet) {
+        .sheet(isPresented: $showJeffChargeSheet, onDismiss: {
+            Task { await JeffLabAuthManager.shared.fetchSubscriptionStatus() }
+        }) {
             NavigationStack {
                 JeffChargeAccountView(showCloseButton: true)
             }

@@ -2645,12 +2645,19 @@ fun ChatScreen(
     // Show top-level error in snackbar (with direct Charge action on insufficient credit)
     var showJeffChargeFromSnackbar by remember { mutableStateOf(false) }
     if (showJeffChargeFromSnackbar) {
+            val _chargeRefreshScope = rememberCoroutineScope()
+            val closeChargeAndRefresh: () -> Unit = {
+                showJeffChargeFromSnackbar = false
+                _chargeRefreshScope.launch {
+                    ir.jefflab.app.jeff.JeffLabAuthManager.fetchSubscriptionStatus(context)
+                }
+            }
         androidx.compose.ui.window.Dialog(
-            onDismissRequest = { showJeffChargeFromSnackbar = false },
+            onDismissRequest = closeChargeAndRefresh,
             properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false),
         ) {
             ir.jefflab.app.ui.jeff.JeffChargeAccountScreen(
-                onClose = { showJeffChargeFromSnackbar = false },
+                onClose = closeChargeAndRefresh,
             )
         }
     }
@@ -3001,10 +3008,9 @@ fun ChatScreen(
         topBar = { Column {
             TopAppBar(
                 title = {
-                    // iOS-style centered layout: "JeffLab" + group row + provider·model row
-                    Box(
+                    Row(
                         modifier = Modifier.fillMaxWidth(),
-                        contentAlignment = Alignment.Center,
+                        verticalAlignment = Alignment.CenterVertically,
                     ) {
                         val noFontPad = androidx.compose.ui.text.TextStyle(
                             platformStyle = androidx.compose.ui.text.PlatformTextStyle(includeFontPadding = false),
@@ -3055,67 +3061,70 @@ fun ChatScreen(
                         LaunchedEffect(viewModel, fallbackTrigger) {
                             runFallbackPulse(fallbackTrigger, fallbackPulseBaseline, fallbackPulseAlpha.asPulseAlpha())
                         }
-                        Column(
-                            horizontalAlignment = Alignment.CenterHorizontally,
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(10.dp))
-                                .background(Color.Red.copy(alpha = 0.35f * fallbackPulseAlpha.value))
-                                .clickable(
-                                    interactionSource = modelPickerInteraction,
-                                    indication = ripple(),
-                                ) { if (isFreeTierTop) showJeffChargeFromSnackbar = true else showModelPicker = true }
-                                .padding(horizontal = 24.dp, vertical = 4.dp),
-                        ) {
-                            if (isFreeTierTop) {
-                                val upgradeText = ir.jefflab.app.ui.jeff.JeffI18n.pick(
-                                    context,
-                                    "Upgrade", "ارتقا", "ترقية", "Yükselt", "Улучшить",
-                                    "Upgrade", "Passer Pro", "Mejorar", "升级", "アップグレード", "업그레이드",
-                                )
-                                Surface(
-                                    onClick = { showJeffChargeFromSnackbar = true },
-                                    shape = RoundedCornerShape(999.dp),
-                                    color = Color(0xFF38BDF8).copy(alpha = 0.16f),
+                        // Left: Session title (or "Jeff" when draft/untitled)
+                        Text(
+                            text = sessionTitle?.takeIf { it.isNotBlank() } ?: "Jeff",
+                            fontSize = 16.sp,
+                            lineHeight = 20.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = ChatColors.primaryText,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            style = noFontPad,
+                            modifier = Modifier.weight(1f).padding(end = 8.dp),
+                        )
+
+                        // Right: Upgrade pill (free plan) OR Model selector pill (upgraded plan)
+                        if (isFreeTierTop) {
+                            val upgradeText = ir.jefflab.app.ui.jeff.JeffI18n.pick(
+                                context,
+                                "Upgrade", "ارتقا", "ترقية", "Yükselt", "Улучшить",
+                                "Upgrade", "Passer Pro", "Mejorar", "升级", "アップグレード", "업그레이드",
+                            )
+                            Surface(
+                                onClick = { showJeffChargeFromSnackbar = true },
+                                shape = RoundedCornerShape(999.dp),
+                                color = Color(0xFF38BDF8).copy(alpha = 0.16f),
+                            ) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(5.dp),
+                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
                                 ) {
-                                    Row(
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(5.dp),
-                                        modifier = Modifier.padding(horizontal = 13.dp, vertical = 6.dp),
-                                    ) {
-                                        Icon(
-                                            Icons.Default.AutoAwesome,
-                                            contentDescription = null,
-                                            tint = Color(0xFF38BDF8),
-                                            modifier = Modifier.size(14.dp),
-                                        )
-                                        Text(
-                                            text = upgradeText,
-                                            fontSize = 13.sp,
-                                            fontWeight = FontWeight.SemiBold,
-                                            color = Color(0xFF38BDF8),
-                                            maxLines = 1,
-                                            style = noFontPad,
-                                        )
-                                    }
+                                    Icon(
+                                        Icons.Default.AutoAwesome,
+                                        contentDescription = null,
+                                        tint = Color(0xFF38BDF8),
+                                        modifier = Modifier.size(14.dp),
+                                    )
+                                    Text(
+                                        text = upgradeText,
+                                        fontSize = 13.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = Color(0xFF38BDF8),
+                                        maxLines = 1,
+                                        style = noFontPad,
+                                    )
                                 }
-                            } else {
-                                Text(
-                                    text = "Jeff",
-                                    fontSize = 17.sp,
-                                    lineHeight = 20.sp,
-                                    fontWeight = FontWeight.SemiBold,
-                                    color = ChatColors.primaryText,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                    style = noFontPad,
-                                )
-                                val thinkingLevelBadgeState by viewModel.thinkingLevel.collectAsState()
-                                val navSpeedTier by viewModel.displayedSpeedTier.collectAsState()
-                                val activeModelLabel = ir.jefflab.app.ui.jeff.JeffModelMeta.navLabel(modelName)
+                            }
+                        } else {
+                            val navSpeedTier by viewModel.displayedSpeedTier.collectAsState()
+                            val activeModelLabel = ir.jefflab.app.ui.jeff.JeffModelMeta.navLabel(modelName)
+                            Surface(
+                                shape = RoundedCornerShape(999.dp),
+                                color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f),
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(999.dp))
+                                    .background(Color.Red.copy(alpha = 0.35f * fallbackPulseAlpha.value))
+                                    .clickable(
+                                        interactionSource = modelPickerInteraction,
+                                        indication = ripple(),
+                                    ) { showModelPicker = true },
+                            ) {
                                 Row(
                                     verticalAlignment = Alignment.CenterVertically,
                                     horizontalArrangement = Arrangement.spacedBy(4.dp),
-                                    modifier = Modifier.padding(top = 1.dp),
+                                    modifier = Modifier.padding(horizontal = 11.dp, vertical = 6.dp),
                                 ) {
                                     ir.jefflab.app.ui.quota.ModelQuotaStatusDot(
                                         isAuthed = modelName.isNotEmpty(),
@@ -3125,14 +3134,12 @@ fun ChatScreen(
                                     SpeedTierNavBadge(navSpeedTier)
                                     Text(
                                         text = activeModelLabel,
-                                        fontSize = 12.sp,
-                                        lineHeight = 14.sp,
-                                        fontWeight = FontWeight.Medium,
-                                        color = ChatColors.secondaryText,
+                                        fontSize = 12.5.sp,
+                                        lineHeight = 15.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = ChatColors.primaryText,
                                         maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
                                         style = noFontPad,
-                                        modifier = Modifier.weight(1f, fill = false),
                                     )
                                     Icon(
                                         Icons.Default.KeyboardArrowDown,
@@ -3140,17 +3147,6 @@ fun ChatScreen(
                                         tint = ChatColors.tertiaryText,
                                         modifier = Modifier.size(15.dp),
                                     )
-                                    if (false && viewModel.availableThinkingLevels.isNotEmpty() &&
-                                                (
-                                                    thinkingLevelBadgeState.isEnabled ||
-                                                        viewModel.currentModelSupportsReasoning
-                                                )
-                                            ) {
-                                                ThinkingLevelBadge(
-                                                    level = thinkingLevelBadgeState,
-                                                    onClick = { showThinkingLevelSheet = true },
-                                                )
-                                            }
                                 }
                             }
                         }
