@@ -243,13 +243,13 @@ final class JeffLocalAutoBackupManager: ObservableObject {
                 UserDefaults.standard.set(true, forKey: Self.promptDoneKey)
                 return
             }
-            if let found = findLatestBackup() {
+            if let found = await findLatestBackup() {
                 self.detectedBackup = found
             }
         }
     }
 
-    private func findLatestBackup() -> JeffIOSDetectedBackup? {
+    private func findLatestBackup() async -> JeffIOSDetectedBackup? {
         let fm = FileManager.default
         var candidates: [URL] = []
         let defDir = Self.defaultBackupFolder
@@ -275,7 +275,7 @@ final class JeffLocalAutoBackupManager: ObservableObject {
         df.dateStyle = .medium
         df.timeStyle = .short
         let dateStr = vals?.contentModificationDate.map { df.string(from: $0) } ?? ""
-        let manifest = try? BackupImporter().inspect(packageURL: url)
+        let manifest = try? await BackupImporter().inspect(packageURL: url)
         return JeffIOSDetectedBackup(
             url: url,
             name: url.lastPathComponent,
