@@ -1,6 +1,7 @@
 package ir.jefflab.app
 
 import android.app.LocaleManager
+import androidx.compose.runtime.collectAsState
 import android.content.Intent
 import android.content.SharedPreferences
 import android.net.Uri
@@ -611,9 +612,23 @@ class MainActivity : ComponentActivity() {
 
             val _jeffCtx = androidx.compose.ui.platform.LocalContext.current
             val _jeffLifecycle = androidx.compose.ui.platform.LocalLifecycleOwner.current
+            val _jeffAuthState by ir.jefflab.app.jeff.JeffLabAuthManager.state.collectAsState()
+            var _showJeffTeaser by androidx.compose.runtime.remember {
+                androidx.compose.runtime.mutableStateOf(
+                    !ir.jefflab.app.jeff.JeffWelcomeTeaserPrefs.isCompleted(_jeffCtx) &&
+                        !_jeffAuthState.authenticated && !_jeffAuthState.hasSavedSession
+                )
+            }
             androidx.compose.runtime.LaunchedEffect(Unit) {
-                ir.jefflab.app.jeff.JeffAutoUpdateManager.checkForUpdate(_jeffCtx, force = true)
-                ir.jefflab.app.jeff.JeffAutoBackupManager.checkForFirstLaunchBackup(_jeffCtx)
+                ir.jefflab.app.jeff.JeffAutoUpdateManager.checkForUpdate(_jeffCtx, force = true, manual = false)
+            }
+            androidx.compose.runtime.LaunchedEffect(_jeffAuthState.authenticated) {
+                if (_jeffAuthState.authenticated) {
+                    ir.jefflab.app.jeff.JeffAutoBackupManager.checkForFirstLaunchBackup(_jeffCtx)
+                }
+            }
+            if (_showJeffTeaser && !_jeffAuthState.authenticated && !_jeffAuthState.hasSavedSession) {
+                ir.jefflab.app.jeff.JeffWelcomeTeaserScreen(onFinished = { _showJeffTeaser = false })
             }
             androidx.compose.runtime.DisposableEffect(_jeffLifecycle) {
                 val obs = androidx.lifecycle.LifecycleEventObserver { _, ev ->

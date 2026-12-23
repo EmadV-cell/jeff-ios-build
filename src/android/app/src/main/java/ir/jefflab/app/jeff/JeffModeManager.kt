@@ -49,26 +49,26 @@ enum class JeffChatMode(val wireValue: String) {
 data class JeffPromptSuggestion(val title: String, val prompt: String)
 
 object JeffModeManager {
-    private const val PREFS_NAME = "jeff_mode_prefs_v4"
+    private const val PREFS_NAME = "jeff_mode_prefs_v5"
     private const val KEY_MODE = "mode"
 
     @Volatile
     private var initialized = false
 
     @Volatile
-    var wireValue: String = "do"
+    var wireValue: String = "chat"
         private set
 
-    private val _mode = MutableStateFlow(JeffChatMode.DO)
+    private val _mode = MutableStateFlow(JeffChatMode.CHAT)
     val mode: StateFlow<JeffChatMode> = _mode.asStateFlow()
 
     fun init(context: Context) {
         if (initialized) return
         val raw = runCatching {
             context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-                .getString(KEY_MODE, "do")
-        }.getOrNull() ?: "do"
-        val resolved = if (raw == "chat") JeffChatMode.CHAT else JeffChatMode.DO
+                .getString(KEY_MODE, "chat")
+        }.getOrNull() ?: "chat"
+        val resolved = if (raw == "do") JeffChatMode.DO else JeffChatMode.CHAT
         wireValue = resolved.wireValue
         _mode.value = resolved
         initialized = true

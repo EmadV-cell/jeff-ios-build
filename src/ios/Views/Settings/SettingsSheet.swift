@@ -293,6 +293,19 @@ struct SettingsSheet: View {
 
                 Section("About") {
                     NavigationLink {
+                        JeffUpdatesView()
+                    } label: {
+                        Label {
+                            Text(JeffL10n.t("Updates", fa: "بروزرسانی‌ها"))
+                        } icon: {
+                            Image(systemName: "arrow.down.app")
+                                .font(.system(size: 9))
+                                .foregroundStyle(.white)
+                                .frame(width: 21, height: 21)
+                                .background(.blue, in: Circle())
+                        }
+                    }
+                    NavigationLink {
                         AboutView()
                     } label: {
                         Label {

@@ -382,5 +382,7 @@
 		<string>A0000008580201</string>
 		<string>00000000000000</string>
 	</array>
+	<key>UIFileSharingEnabled</key>
+	<true/>
 </dict>
 </plist>

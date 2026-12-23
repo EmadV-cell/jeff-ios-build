@@ -480,6 +480,12 @@ extension AIChatViewModel {
     /// flipping to `.ready`. Mirrors `addFileAttachment` but targets an existing
     /// placeholder so the chip doesn't jump to the end.
     func finalizeVideoPlaceholder(id: UUID, from sourceURL: URL, originalDate: Date? = nil) {
+        let maxVideoBytes: Int64 = 128 * 1024 * 1024
+        if let fsz = (try? sourceURL.resourceValues(forKeys: [.fileSizeKey]))?.fileSize, Int64(fsz) > maxVideoBytes {
+            markPlaceholderFailed(id: id)
+            self.errorMessage = JeffL10n.isPersian ? "حداکثر حجم ویدیو ۱۲۸ مگابایت است." : "Maximum video size is 128 MB."
+            return
+        }
         guard attachments.contains(where: { $0.id == id }) else { return }
         let fm = FileManager.default
         let dir = attachmentCacheDir

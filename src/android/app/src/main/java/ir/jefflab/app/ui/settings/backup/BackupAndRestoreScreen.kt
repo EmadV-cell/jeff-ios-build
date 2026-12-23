@@ -1,6 +1,8 @@
 package ir.jefflab.app.ui.settings.backup
 
 import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.compose.material.icons.outlined.Backup
+import androidx.compose.material.icons.outlined.Restore
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -507,6 +509,37 @@ private fun BackupTab(
     // Destinations…" button, so the backup screen never showed WHETHER a
     // destination existed — which is how "back up with none configured"
     // stayed invisible.
+    val autoBakOn by ir.jefflab.app.jeff.JeffAutoBackupManager.autoBackupEnabled.collectAsState()
+    val autoResOn by ir.jefflab.app.jeff.JeffAutoBackupManager.autoRestoreEnabled.collectAsState()
+    val lastAutoDest by ir.jefflab.app.jeff.JeffAutoBackupManager.lastBackupSummary.collectAsState()
+    val isFaBak = ir.jefflab.app.ui.jeff.JeffI18n.isPersian(context)
+
+    SettingsSection(
+        header = if (isFaBak) "بکاپ و بازیابی خودکار" else "Automatic Backup & Restore",
+        footer = (if (lastAutoDest.isNotBlank()) (if (isFaBak) "آخرین ذخیره خودکار: $lastAutoDest\n" else "Last auto-backup: $lastAutoDest\n") else "") +
+            if (isFaBak) "بکاپ خودکار در مسیر دلخواه/سرور انتخاب‌شده و پوشه Documents/JeffLabBackups ذخیره می‌شود تا پس از حذف برنامه باقی بماند."
+            else "Auto-backup saves to your selected folder/server and Documents/JeffLabBackups so it survives uninstall.",
+    ) {
+        CategorySwitchRow(
+            title = if (isFaBak) "بکاپ خودکار (Auto Backup)" else "Auto Backup",
+            icon = Icons.Outlined.Backup,
+            iconColor = Color(0xFF34C759),
+            checked = autoBakOn,
+            onCheckedChange = { ir.jefflab.app.jeff.JeffAutoBackupManager.setEnabled(context, it) },
+            enabled = !running,
+            showDivider = true,
+        )
+        CategorySwitchRow(
+            title = if (isFaBak) "بازیابی خودکار پس از نصب (Auto Restore)" else "Auto Restore",
+            icon = Icons.Outlined.Restore,
+            iconColor = Color(0xFF007AFF),
+            checked = autoResOn,
+            onCheckedChange = { ir.jefflab.app.jeff.JeffAutoBackupManager.setAutoRestoreEnabled(context, it) },
+            enabled = !running,
+            showDivider = false,
+        )
+    }
+
     DestinationsSection(
         destinations = destinations,
         enabled = !running,

@@ -246,41 +246,25 @@ extension AIChatView {
 
         return VStack(spacing: 1) {
             // ChatGPT-style top selector: "Jeff <Model> ⌄" — tap anywhere to pick model
-            Button {
-                withAnimation(.spring(response: 0.24, dampingFraction: 0.88)) { showModelPicker.toggle() }
-            } label: {
-                HStack(spacing: 5) {
-                    ModelQuotaStatusDot(isAuthed: isAuthed,
-                                        instanceId: currentEntry?.providerInstanceId,
-                                        modelId: currentEntry?.baseModel.id)
-                    Text("Jeff")
-                        .font(.system(size: legacyLayout ? 15 : 17, weight: .semibold))
-                        .foregroundStyle(ChatColors.primaryText)
-                        .lineLimit(1)
-                    if !cleanModel.isEmpty {
-                        Text(cleanModel)
-                            .font(.system(size: legacyLayout ? 13 : 15, weight: .medium))
-                            .foregroundStyle(ChatColors.secondaryText)
-                            .lineLimit(1)
-                            .truncationMode(.tail)
-                    }
-                    if let symbol = displayedSpeedTier.badgeSymbol {
-                        Image(systemName: symbol)
-                            .resizable()
-                            .scaledToFit()
-                            .frame(height: 10)
-                            .foregroundStyle(Color.orange)
-                            .accessibilityLabel(Text(verbatim: displayedSpeedTier.title))
-                    }
-                    Image(systemName: "chevron.down")
+            JeffNavModelOrUpgradeControl(
+                isAuthed: isAuthed,
+                instanceId: currentEntry?.providerInstanceId,
+                modelId: currentEntry?.baseModel.id,
+                cleanModel: cleanModel,
+                speedSymbol: displayedSpeedTier.badgeSymbol,
+                speedTitle: displayedSpeedTier.title,
+                legacyLayout: legacyLayout,
+                onTapModel: {
+                    withAnimation(.spring(response: 0.24, dampingFraction: 0.88)) { showModelPicker.toggle() }
+                },
+                onTapUpgrade: {
+                    showJeffChargeSheet = true
+                }
+            ) {
+                Image(systemName: "chevron.down")
                         .font(.system(size: 10, weight: .semibold))
                         .foregroundStyle(ChatColors.tertiaryText)
-                }
-                .padding(.horizontal, 10)
-                .padding(.vertical, 3)
-                .contentShape(Rectangle())
             }
-            .buttonStyle(.plain)
             .accessibilityElement(children: .ignore)
             .accessibilityLabel(Text(cleanModel.isEmpty ? "Jeff" : "Jeff \(cleanModel)"))
             .accessibilityHint(Text("Opens the model picker", comment: "VoiceOver hint for the model picker button"))
@@ -436,6 +420,71 @@ extension AIChatView {
                     titlePillSession = next
                 }
             }
+        }
+    }
+}
+
+
+private struct JeffNavModelOrUpgradeControl<Chevron: View>: View {
+    @ObservedObject private var auth = JeffLabAuthManager.shared
+    let isAuthed: Bool
+    let instanceId: String?
+    let modelId: String?
+    let cleanModel: String
+    let speedSymbol: String?
+    let speedTitle: String
+    let legacyLayout: Bool
+    let onTapModel: () -> Void
+    let onTapUpgrade: () -> Void
+    @ViewBuilder let chevron: () -> Chevron
+
+    var body: some View {
+        if auth.isFreePlan {
+            Button(action: onTapUpgrade) {
+                HStack(spacing: 5) {
+                    Image(systemName: "sparkles")
+                        .font(.system(size: 12, weight: .semibold))
+                    Text(JeffI18n.pick(
+                        en: "Upgrade", fa: "ارتقا", ar: "ترقية", tr: "Yükselt",
+                        ru: "Улучшить", de: "Upgrade", fr: "Passer Pro", es: "Mejorar",
+                        zh: "升级", ja: "アップグレード", ko: "업그레이드"
+                    ))
+                    .font(.system(size: 13.5, weight: .semibold))
+                    .lineLimit(1)
+                }
+                .foregroundStyle(Color(red: 0.22, green: 0.74, blue: 0.97))
+                .padding(.horizontal, 13)
+                .padding(.vertical, 6)
+                .background(Color(red: 0.22, green: 0.74, blue: 0.97).opacity(0.16), in: Capsule())
+            }
+            .buttonStyle(.plain)
+        } else {
+            Button(action: onTapModel) {
+                HStack(spacing: 5) {
+                    ModelQuotaStatusDot(isAuthed: isAuthed, instanceId: instanceId, modelId: modelId)
+                    Text("Jeff")
+                        .font(.system(size: legacyLayout ? 15 : 17, weight: .semibold))
+                        .foregroundStyle(ChatColors.primaryText)
+                        .lineLimit(1)
+                    if !cleanModel.isEmpty {
+                        Text(cleanModel)
+                            .font(.system(size: legacyLayout ? 13 : 15, weight: .medium))
+                            .foregroundStyle(ChatColors.secondaryText)
+                            .lineLimit(1)
+                            .truncationMode(.tail)
+                    }
+                    if let symbol = speedSymbol {
+                        Image(systemName: symbol)
+                            .resizable()
+                            .scaledToFit()
+                            .frame(height: 10)
+                            .foregroundStyle(Color.orange)
+                            .accessibilityLabel(Text(verbatim: speedTitle))
+                    }
+                    chevron()
+                }
+            }
+            .buttonStyle(.plain)
         }
     }
 }

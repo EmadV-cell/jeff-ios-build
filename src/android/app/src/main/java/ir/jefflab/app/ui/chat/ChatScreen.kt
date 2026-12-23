@@ -322,7 +322,7 @@ internal val SparkleColor2 = Color(0xFF99998C) // rgb(0.6, 0.6, 0.55)
 // document picker has no native cap — so we apply the same limit on both
 // sides and toast the user when their selection is trimmed. Mirrors iOS
 // PHPickerConfiguration.selectionLimit = 50.
-private const val ATTACHMENT_PICK_LIMIT = 50
+private const val ATTACHMENT_PICK_LIMIT = 5
 
 /**
  * [T-android-send-no-autoscroll-behind-preview] Follow-grace window after a
@@ -3009,6 +3009,15 @@ fun ChatScreen(
                         val noFontPad = androidx.compose.ui.text.TextStyle(
                             platformStyle = androidx.compose.ui.text.PlatformTextStyle(includeFontPadding = false),
                         )
+                        val jeffAuthTopState by ir.jefflab.app.jeff.JeffLabAuthManager.state.collectAsState()
+                        val isFreeTierTop = jeffAuthTopState.subscription?.let { it.enrolled && (it.isFree || it.planKey.equals("free", ignoreCase = true)) } == true
+                        LaunchedEffect(isFreeTierTop, modelName) {
+                            if (isFreeTierTop && !modelName.contains("lite", ignoreCase = true)) {
+                                config.modelEntries.firstOrNull { it.model.id.contains("lite", ignoreCase = true) }?.let {
+                                    viewModel.selectEntry(it.id)
+                                }
+                            }
+                        }
                         // Fallback pulse animation (iOS: 3× red pulse on model switch)
                         val fallbackTrigger by viewModel.fallbackTrigger.collectAsState()
                         // [T-navbar-failed-tint-residue] Keyed on the view model:
@@ -3053,61 +3062,95 @@ fun ChatScreen(
                                 .clickable(
                                     interactionSource = modelPickerInteraction,
                                     indication = ripple(),
-                                ) { showModelPicker = true }
+                                ) { if (isFreeTierTop) showJeffChargeFromSnackbar = true else showModelPicker = true }
                                 .padding(horizontal = 24.dp, vertical = 4.dp),
                         ) {
-                            Text(
-                                text = "Jeff",
-                                fontSize = 17.sp,
-                                lineHeight = 20.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                color = ChatColors.primaryText,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                                style = noFontPad,
-                            )
-                            val thinkingLevelBadgeState by viewModel.thinkingLevel.collectAsState()
-                            val navSpeedTier by viewModel.displayedSpeedTier.collectAsState()
-                            val activeModelLabel = ir.jefflab.app.ui.jeff.JeffModelMeta.navLabel(modelName)
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(4.dp),
-                                modifier = Modifier.padding(top = 1.dp),
-                            ) {
-                                ir.jefflab.app.ui.quota.ModelQuotaStatusDot(
-                                    isAuthed = modelName.isNotEmpty(),
-                                    activeEntryId = viewModel.activeEntryId,
-                                    providerRepository = providerRepository,
+                            if (isFreeTierTop) {
+                                val upgradeText = ir.jefflab.app.ui.jeff.JeffI18n.pick(
+                                    context,
+                                    "Upgrade", "ارتقا", "ترقية", "Yükselt", "Улучшить",
+                                    "Upgrade", "Passer Pro", "Mejorar", "升级", "アップグレード", "업그레이드",
                                 )
-                                SpeedTierNavBadge(navSpeedTier)
+                                Surface(
+                                    onClick = { showJeffChargeFromSnackbar = true },
+                                    shape = RoundedCornerShape(999.dp),
+                                    color = Color(0xFF38BDF8).copy(alpha = 0.16f),
+                                ) {
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(5.dp),
+                                        modifier = Modifier.padding(horizontal = 13.dp, vertical = 6.dp),
+                                    ) {
+                                        Icon(
+                                            Icons.Default.AutoAwesome,
+                                            contentDescription = null,
+                                            tint = Color(0xFF38BDF8),
+                                            modifier = Modifier.size(14.dp),
+                                        )
+                                        Text(
+                                            text = upgradeText,
+                                            fontSize = 13.sp,
+                                            fontWeight = FontWeight.SemiBold,
+                                            color = Color(0xFF38BDF8),
+                                            maxLines = 1,
+                                            style = noFontPad,
+                                        )
+                                    }
+                                }
+                            } else {
                                 Text(
-                                    text = activeModelLabel,
-                                    fontSize = 12.sp,
-                                    lineHeight = 14.sp,
-                                    fontWeight = FontWeight.Medium,
-                                    color = ChatColors.secondaryText,
+                                    text = "Jeff",
+                                    fontSize = 17.sp,
+                                    lineHeight = 20.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = ChatColors.primaryText,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis,
                                     style = noFontPad,
-                                    modifier = Modifier.weight(1f, fill = false),
                                 )
-                                Icon(
-                                    Icons.Default.KeyboardArrowDown,
-                                    contentDescription = null,
-                                    tint = ChatColors.tertiaryText,
-                                    modifier = Modifier.size(15.dp),
-                                )
-                                if (false && viewModel.availableThinkingLevels.isNotEmpty() &&
-                                            (
-                                                thinkingLevelBadgeState.isEnabled ||
-                                                    viewModel.currentModelSupportsReasoning
-                                            )
-                                        ) {
-                                            ThinkingLevelBadge(
-                                                level = thinkingLevelBadgeState,
-                                                onClick = { showThinkingLevelSheet = true },
-                                            )
-                                        }
+                                val thinkingLevelBadgeState by viewModel.thinkingLevel.collectAsState()
+                                val navSpeedTier by viewModel.displayedSpeedTier.collectAsState()
+                                val activeModelLabel = ir.jefflab.app.ui.jeff.JeffModelMeta.navLabel(modelName)
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                    modifier = Modifier.padding(top = 1.dp),
+                                ) {
+                                    ir.jefflab.app.ui.quota.ModelQuotaStatusDot(
+                                        isAuthed = modelName.isNotEmpty(),
+                                        activeEntryId = viewModel.activeEntryId,
+                                        providerRepository = providerRepository,
+                                    )
+                                    SpeedTierNavBadge(navSpeedTier)
+                                    Text(
+                                        text = activeModelLabel,
+                                        fontSize = 12.sp,
+                                        lineHeight = 14.sp,
+                                        fontWeight = FontWeight.Medium,
+                                        color = ChatColors.secondaryText,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                        style = noFontPad,
+                                        modifier = Modifier.weight(1f, fill = false),
+                                    )
+                                    Icon(
+                                        Icons.Default.KeyboardArrowDown,
+                                        contentDescription = null,
+                                        tint = ChatColors.tertiaryText,
+                                        modifier = Modifier.size(15.dp),
+                                    )
+                                    if (false && viewModel.availableThinkingLevels.isNotEmpty() &&
+                                                (
+                                                    thinkingLevelBadgeState.isEnabled ||
+                                                        viewModel.currentModelSupportsReasoning
+                                                )
+                                            ) {
+                                                ThinkingLevelBadge(
+                                                    level = thinkingLevelBadgeState,
+                                                    onClick = { showThinkingLevelSheet = true },
+                                                )
+                                            }
+                                }
                             }
                         }
                     }

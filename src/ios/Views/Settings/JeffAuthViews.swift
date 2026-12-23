@@ -2655,7 +2655,7 @@ struct JeffVideoLinkCardsView: View {
 
 
 
-// MARK: - Jeff 4.0 Mandatory Secure Auto-Update Manager
+// MARK: - Jeff 4.0 Mandatory Secure Auto-Update Manager & Updates Screen
 struct JeffIOSUpdateInfo: Equatable {
     let version: String
     let downloadURL: URL
@@ -2668,15 +2668,34 @@ struct JeffIOSUpdateInfo: Equatable {
 @MainActor
 final class JeffAutoUpdateManager: ObservableObject {
     static let shared = JeffAutoUpdateManager()
+    private static let autoCheckKey = "jeff_auto_update_enabled"
     private static let feedURL = URL(string: "https://jefflab.ir/api/v1/app/releases/latest")!
     private static let websiteURL = URL(string: "https://jefflab.ir/#download")!
     private static let allowedHosts: Set<String> = ["jefflab.ir", "www.jefflab.ir", "api.jefflab.ir"]
 
+    @Published var autoCheckEnabled: Bool {
+        didSet {
+            UserDefaults.standard.set(autoCheckEnabled, forKey: Self.autoCheckKey)
+            if autoCheckEnabled { checkForUpdate(force: true, manual: false) }
+        }
+    }
     @Published private(set) var pendingUpdate: JeffIOSUpdateInfo? = nil
+    @Published private(set) var latestVersion: String? = nil
+    @Published private(set) var lastStatusMsg: String? = nil
     @Published private(set) var checking: Bool = false
+    @Published var dismissedForSession: Bool = false
     private var lastCheckDate: Date = .distantPast
 
-    private init() {}
+    private init() {
+        if UserDefaults.standard.object(forKey: Self.autoCheckKey) == nil {
+            UserDefaults.standard.set(true, forKey: Self.autoCheckKey)
+        }
+        self.autoCheckEnabled = UserDefaults.standard.object(forKey: Self.autoCheckKey) as? Bool ?? true
+    }
+
+    static var currentVersion: String {
+        (Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String) ?? "1.15"
+    }
 
     static func isSafeURL(_ url: URL) -> Bool {
         guard let sch = url.scheme?.lowercased(), sch == "https",
@@ -2711,12 +2730,15 @@ final class JeffAutoUpdateManager: ObservableObject {
         return 0
     }
 
-    func checkForUpdate(force: Bool = false) {
+    func checkForUpdate(force: Bool = false, manual: Bool = false) {
+        if !manual && !autoCheckEnabled { return }
         if checking { return }
-        if !force && Date().timeIntervalSince(lastCheckDate) < 60 && pendingUpdate == nil { return }
+        if !force && !manual && Date().timeIntervalSince(lastCheckDate) < 60 && pendingUpdate == nil { return }
         lastCheckDate = Date()
         checking = true
-        let currentVer = (Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String) ?? "1.0.0"
+        if manual { lastStatusMsg = nil }
+        let curVer = Self.currentVersion
+        let isFa = JeffL10n.isPersian
 
         Task {
             defer { self.checking = false }
@@ -2725,22 +2747,30 @@ final class JeffAutoUpdateManager: ObservableObject {
             req.timeoutInterval = 12
             req.setValue("application/json", forHTTPHeaderField: "Accept")
             req.setValue("no-store", forHTTPHeaderField: "Cache-Control")
-            req.setValue("JeffApp-iOS/\(currentVer)", forHTTPHeaderField: "User-Agent")
+            req.setValue("JeffApp-iOS/\(curVer)", forHTTPHeaderField: "User-Agent")
             guard let (data, resp) = try? await URLSession.shared.data(for: req),
                   let http = resp as? HTTPURLResponse, (200...299).contains(http.statusCode),
                   let root = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any],
                   (root["ok"] as? Bool) == true,
                   let platforms = root["platforms"] as? [String: Any],
                   let iosObj = platforms["ios"] as? [String: Any] else {
+                if manual {
+                    self.lastStatusMsg = isFa ? "اتصال به jefflab.ir برقرار نشد." : "Could not reach jefflab.ir."
+                }
                 return
             }
             let avail = (iosObj["available"] as? Bool) ?? false
             let srvVer = ((iosObj["version"] as? String) ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
             let urlStr = ((iosObj["url"] as? String) ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+            if !srvVer.isEmpty { self.latestVersion = srvVer }
             guard avail, !srvVer.isEmpty, let dlURL = URL(string: urlStr), Self.isSafeURL(dlURL) else {
+                if manual {
+                    self.lastStatusMsg = isFa ? "نسخه جدیدی ثبت نشده است." : "No release available right now."
+                }
                 return
             }
-            if Self.compareVersions(srvVer, currentVer) > 0 {
+            if Self.compareVersions(srvVer, curVer) > 0 {
+                self.dismissedForSession = false
                 self.pendingUpdate = JeffIOSUpdateInfo(
                     version: srvVer,
                     downloadURL: dlURL,
@@ -2749,8 +2779,12 @@ final class JeffAutoUpdateManager: ObservableObject {
                     sizeLabelEn: (iosObj["size_en"] as? String) ?? "",
                     releaseNotes: ((iosObj["release_notes"] as? String) ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
                 )
+                self.lastStatusMsg = isFa ? "نسخه جدید \(srvVer) آماده است!" : "New version \(srvVer) is available!"
             } else {
                 self.pendingUpdate = nil
+                if manual {
+                    self.lastStatusMsg = isFa ? "برنامه روی آخرین نسخه (\(curVer)) است." : "You're up to date (v\(curVer))."
+                }
             }
         }
     }
@@ -2765,12 +2799,81 @@ final class JeffAutoUpdateManager: ObservableObject {
     }
 }
 
+struct JeffUpdatesView: View {
+    @ObservedObject private var mgr = JeffAutoUpdateManager.shared
+    private var isFa: Bool { JeffL10n.isPersian }
+
+    var body: some View {
+        Form {
+            Section {
+                HStack {
+                    Text(JeffL10n.t("Current Version", fa: "نسخه فعلی"))
+                    Spacer()
+                    Text(JeffAutoUpdateManager.currentVersion).foregroundStyle(.secondary)
+                }
+                if let latest = mgr.latestVersion {
+                    HStack {
+                        Text(JeffL10n.t("Latest on Server", fa: "آخرین نسخه سرور"))
+                        Spacer()
+                        Text(latest).foregroundStyle(.secondary)
+                    }
+                }
+                Toggle(isOn: $mgr.autoCheckEnabled) {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(JeffL10n.t("Auto-Updates", fa: "بررسی خودکار آپدیت"))
+                        Text(JeffL10n.t("Check jefflab.ir automatically", fa: "بررسی خودکار نسخه جدید از jefflab.ir"))
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
+                }
+            } footer: {
+                if let msg = mgr.lastStatusMsg {
+                    Text(msg)
+                }
+            }
+
+            Section {
+                Button {
+                    mgr.checkForUpdate(force: true, manual: true)
+                } label: {
+                    HStack {
+                        if mgr.checking { ProgressView().controlSize(.small) }
+                        Text(mgr.checking
+                             ? JeffL10n.t("Checking...", fa: "در حال بررسی...")
+                             : JeffL10n.t("Check for Updates", fa: "بررسی نسخه جدید"))
+                    }
+                }
+                .disabled(mgr.checking)
+
+                if let info = mgr.pendingUpdate {
+                    Button {
+                        mgr.openDownload(info.downloadURL)
+                    } label: {
+                        Text(JeffL10n.t("Download v\(info.version)", fa: "دانلود نسخه \(info.version)"))
+                            .fontWeight(.semibold)
+                    }
+                }
+                Button {
+                    mgr.openWebsite()
+                } label: {
+                    Text(JeffL10n.t("Open jefflab.ir Downloads", fa: "دانلود از سایت jefflab.ir"))
+                }
+            }
+        }
+        .navigationTitle(JeffL10n.t("Updates", fa: "بروزرسانی‌ها"))
+        .navigationBarTitleDisplayMode(.inline)
+        .onAppear {
+            if mgr.latestVersion == nil { mgr.checkForUpdate(force: true, manual: false) }
+        }
+    }
+}
+
 struct JeffMandatoryUpdateOverlay: View {
     @ObservedObject private var mgr = JeffAutoUpdateManager.shared
     private var isFa: Bool { JeffL10n.isPersian }
 
     var body: some View {
-        if let info = mgr.pendingUpdate {
+        if let info = mgr.pendingUpdate, !mgr.dismissedForSession {
             ZStack {
                 Color.black.opacity(0.68).ignoresSafeArea()
                 VStack(alignment: .leading, spacing: 14) {
@@ -2778,14 +2881,14 @@ struct JeffMandatoryUpdateOverlay: View {
                         Image(systemName: "arrow.down.app.fill")
                             .font(.system(size: 24, weight: .semibold))
                             .foregroundStyle(.primary)
-                        Text(JeffL10n.t("Mandatory Update Available", fa: "بروزرسانی اجباری Jeff"))
+                        Text(JeffL10n.t("Update Available", fa: "بروزرسانی جدید در دسترس است"))
                             .font(.headline.bold())
                             .foregroundStyle(.primary)
                     }
                     let sz = isFa ? info.sizeLabelFa : info.sizeLabelEn
                     Text(
                         isFa
-                            ? "نسخه جدید (\(info.version)) منتشر شده است. برای ادامه استفاده ایمن از برنامه، لطفاً به آخرین نسخه بروزرسانی کنید." + (sz.isEmpty ? "" : "\nحجم فایل: \(sz)")
+                            ? "نسخه جدید (\(info.version)) منتشر شده است. برای ادامه استفاده ایمن از برنامه، لطفاً بروزرسانی کنید." + (sz.isEmpty ? "" : "\nحجم فایل: \(sz)")
                             : "Version \(info.version) is now available. Please update to continue using Jeff safely." + (sz.isEmpty ? "" : "\nSize: \(sz)")
                     )
                     .font(.subheadline)
@@ -2824,7 +2927,7 @@ struct JeffMandatoryUpdateOverlay: View {
                         .buttonStyle(.plain)
 
                         Button {
-                            mgr.checkForUpdate(force: true)
+                            mgr.checkForUpdate(force: true, manual: true)
                         } label: {
                             Text(JeffL10n.t("Check Again", fa: "بررسی مجدد"))
                                 .font(.footnote.weight(.semibold))
@@ -2843,5 +2946,133 @@ struct JeffMandatoryUpdateOverlay: View {
             }
             .environment(\.layoutDirection, isFa ? .rightToLeft : .leftToRight)
         }
+    }
+}
+
+// MARK: - Jeff 4.0 Apple-Style Welcome Onboarding Teaser
+enum JeffWelcomeTeaserPrefs {
+    private static let key = "jeff_welcome_teaser_completed_v1"
+    static var isCompleted: Bool {
+        get { UserDefaults.standard.bool(forKey: key) }
+        set { UserDefaults.standard.set(newValue, forKey: key) }
+    }
+}
+
+struct JeffWelcomeTeaserView: View {
+    let onFinished: () -> Void
+    @State private var index: Int = 0
+    private var isFa: Bool { JeffL10n.isPersian }
+
+    private var slides: [(icon: String, title: String, subtitle: String, desc: String)] {
+        if isFa {
+            return [
+                ("sparkles", "Jeff 4.0", "سلام، به نسل جدید خوش آمدید", "دستیار هوش مصنوعی سریع، یکپارچه و آماده برای کارهای روزمره و پروژه‌های حرفه‌ای."),
+                ("globe.americas.fill", "پژوهشگر در جیب شما", "Researcher in your pocket", "جستجوی زنده وب، تحقیق عمیق چندمنبعی و گزارش‌های مستند در چند ثانیه."),
+                ("photo.on.rectangle.angled", "ساخت و ویرایش تصویر", "Create & Edit Images", "تصاویر حرفه‌ای بسازید یا عکس‌های خودتان را دقیق ویرایش کنید."),
+                ("waveform", "تولید صدا و ویس", "Voice & Audio", "متن‌ها را با صدای طبیعی به پیام صوتی تبدیل کنید و همین‌جا بشنوید."),
+                ("bubble.left.and.bubble.right.fill", "حالت‌های Chat و Do", "Direct Chat & Full Agent", "به‌صورت پیش‌فرض در Chat سریع گفتگو کنید و هر زمان خواستید در Do به ابزارهای کامل دسترسی داشته باشید."),
+            ]
+        }
+        return [
+            ("sparkles", "Jeff 4.0", "Hello, meet your new workspace", "A fast, unified AI assistant built for everyday answers and serious work."),
+            ("globe.americas.fill", "Researcher in your pocket", "Live web & deep research", "Search the live web, run multi-source deep research, and get structured reports fast."),
+            ("photo.on.rectangle.angled", "Create & Edit Images", "Visual studio in chat", "Generate crisp visuals from text or refine and edit any photo directly in chat."),
+            ("waveform", "Voice & Audio", "Natural speech generation", "Turn ideas and replies into natural audio you can play right inside the conversation."),
+            ("bubble.left.and.bubble.right.fill", "Chat & Do Modes", "Speed by default, power on demand", "Start effortlessly in Chat mode, and switch to Do whenever you need full agent tools."),
+        ]
+    }
+
+    var body: some View {
+        let isLast = index >= slides.count - 1
+        let slide = slides[index]
+        ZStack {
+            LinearGradient(
+                colors: [Color(UIColor.systemBackground), Color(UIColor.secondarySystemBackground)],
+                startPoint: .top,
+                endPoint: .bottom
+            )
+            .ignoresSafeArea()
+
+            VStack(spacing: 0) {
+                HStack {
+                    Spacer()
+                    if !isLast {
+                        Button {
+                            JeffWelcomeTeaserPrefs.isCompleted = true
+                            onFinished()
+                        } label: {
+                            Text(JeffL10n.t("Skip", fa: "رد کردن"))
+                                .font(.subheadline)
+                                .foregroundStyle(.secondary)
+                        }
+                    }
+                }
+                .padding(.horizontal, 24)
+                .padding(.top, 16)
+
+                Spacer()
+
+                VStack(spacing: 18) {
+                    ZStack {
+                        RoundedRectangle(cornerRadius: 24, style: .continuous)
+                            .fill(Color.primary.opacity(0.08))
+                            .frame(width: 84, height: 84)
+                        Image(systemName: slide.icon)
+                            .font(.system(size: 36, weight: .medium))
+                            .foregroundStyle(.primary)
+                    }
+                    Text(slide.title)
+                        .font(.system(size: index == 0 ? 40 : 28, weight: .bold))
+                        .foregroundStyle(.primary)
+                        .multilineTextAlignment(.center)
+                    Text(slide.subtitle)
+                        .font(.headline)
+                        .foregroundStyle(.secondary)
+                        .multilineTextAlignment(.center)
+                    Text(slide.desc)
+                        .font(.body)
+                        .foregroundStyle(.primary.opacity(0.78))
+                        .multilineTextAlignment(.center)
+                        .padding(.horizontal, 24)
+                }
+                .id(index)
+                .transition(.opacity.combined(with: .scale(scale: 0.96)))
+
+                Spacer()
+
+                HStack(spacing: 7) {
+                    ForEach(0..<slides.count, id: \.self) { i in
+                        Capsule()
+                            .fill(i == index ? Color.primary : Color.primary.opacity(0.22))
+                            .frame(width: i == index ? 22 : 7, height: 7)
+                    }
+                }
+                .padding(.bottom, 22)
+
+                Button {
+                    if isLast {
+                        JeffWelcomeTeaserPrefs.isCompleted = true
+                        onFinished()
+                    } else {
+                        withAnimation(.spring(response: 0.35, dampingFraction: 0.85)) {
+                            index += 1
+                        }
+                    }
+                } label: {
+                    Text(isLast
+                         ? JeffL10n.t("Continue to Sign In", fa: "ورود به Jeff")
+                         : JeffL10n.t("Next", fa: "بعدی"))
+                        .font(.headline)
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 15)
+                        .background(Color.primary, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                        .foregroundStyle(Color(UIColor.systemBackground))
+                }
+                .buttonStyle(.plain)
+                .padding(.horizontal, 24)
+                .padding(.bottom, 28)
+            }
+        }
+        .environment(\.layoutDirection, isFa ? .rightToLeft : .leftToRight)
     }
 }

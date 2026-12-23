@@ -47,6 +47,7 @@ struct BridgedAssistantHeaderV3: View {
             Text("Jeff")
                 .font(.body.weight(.semibold))
                 .foregroundStyle(ChatColors.primaryText)
+            JeffFreeHeaderModelBadge()
         }
         // [T-ios-assistant-header-open-soul] Hit area and tap, applied to the
         // icon+name HStack only — NOT to the full-width row below it.
@@ -82,5 +83,20 @@ struct BridgedAssistantHeaderV3: View {
         .padding(.horizontal, 16)
         .opacity(message.isCompactedHistory ? 0.5 : 1.0)
         .accessibilityIdentifier("assistantHeader")
+    }
+}
+
+
+private struct JeffFreeHeaderModelBadge: View {
+    @ObservedObject private var auth = JeffLabAuthManager.shared
+    var body: some View {
+        if auth.isFreePlan {
+            Text("4.0 Lite")
+                .font(.caption2.weight(.medium))
+                .foregroundStyle(.secondary)
+                .padding(.horizontal, 6)
+                .padding(.vertical, 2)
+                .background(Color.primary.opacity(0.07), in: Capsule())
+        }
     }
 }

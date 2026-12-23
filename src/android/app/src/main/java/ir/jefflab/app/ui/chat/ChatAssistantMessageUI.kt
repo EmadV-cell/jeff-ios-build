@@ -304,8 +304,10 @@ internal fun AssistantHeader() {
                 ),
         )
         Spacer(modifier = Modifier.width(8.dp))
+        val _ahAuth by ir.jefflab.app.jeff.JeffLabAuthManager.state.collectAsState()
+        val _ahFree = _ahAuth.subscription?.let { it.enrolled && (it.isFree || it.planKey.equals("free", ignoreCase = true)) } == true
         Text(
-            text = "Jeff",
+            text = if (_ahFree) "Jeff · 4.0 Lite" else "Jeff",
             fontSize = 16.sp,
             fontWeight = FontWeight.SemiBold,
             color = MaterialTheme.colorScheme.onSurface,

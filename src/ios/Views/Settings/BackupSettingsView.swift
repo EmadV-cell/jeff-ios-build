@@ -130,6 +130,7 @@ struct BackupSettingsView: View {
 
     var body: some View {
         Form {
+            JeffAutoBackupSettingsSection()
             deviceNameSection
             Section {
                 // Row styling mirrors the iCloud Sync category list

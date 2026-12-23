@@ -227,6 +227,11 @@ struct JeffLabApp: App {
                     if !jeffAuth.authenticated {
                         if !jeffAuth.initialized || jeffAuth.hasSavedSession || jeffAuth.isBanned {
                             JeffStartupGateView()
+                        } else if !JeffWelcomeTeaserPrefs.isCompleted {
+                            JeffWelcomeTeaserView {
+                                // Teaser completed; switch to login screen
+                                JeffLabAuthManager.shared.objectWillChange.send()
+                            }
                         } else {
                             JeffNativeAuthView()
                         }
@@ -252,9 +257,11 @@ struct JeffLabApp: App {
                 JeffMandatoryUpdateOverlay()
             }
             .task {
-                JeffAutoUpdateManager.shared.checkForUpdate(force: true)
-                JeffLocalAutoBackupManager.shared.checkForFirstLaunchBackup()
+                JeffAutoUpdateManager.shared.checkForUpdate(force: true, manual: false)
                 await JeffLabAuthManager.shared.syncAndProvision()
+                if JeffLabAuthManager.shared.authenticated {
+                    JeffLocalAutoBackupManager.shared.checkForFirstLaunchBackup()
+                }
                 while !Task.isCancelled {
                     try? await Task.sleep(nanoseconds: 20_000_000_000)
                     guard !Task.isCancelled else { break }

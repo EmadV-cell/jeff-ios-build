@@ -1221,6 +1221,11 @@ object JeffLabAuthManager {
         }
     }
 
+    fun isFreePlan(): Boolean {
+        val sub = _state.value.subscription ?: return false
+        return sub.enrolled && (sub.isFree || sub.planKey.equals("free", ignoreCase = true))
+    }
+
     fun isPackAllowed(rawModelId: String): Boolean {
         val pack = ir.jefflab.app.ui.jeff.JeffModelMeta.canonicalId(rawModelId).lowercase(Locale.ROOT)
         val sub = _state.value.subscription

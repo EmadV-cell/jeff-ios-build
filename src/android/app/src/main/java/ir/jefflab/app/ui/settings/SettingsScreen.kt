@@ -1,6 +1,7 @@
 package ir.jefflab.app.ui.settings
 
 import androidx.compose.foundation.background
+import androidx.compose.material.icons.outlined.SystemUpdate
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.layout.Arrangement
@@ -339,8 +340,22 @@ SettingsItem(
 
             // -- About --
             SettingsSection(title = stringResource(R.string.settings_section_about)) {
-                // [T-update-channels] The update badge's Settings layer.
-                val updateBadge by ir.jefflab.app.data.UpdateStateStore.hasUpdateBadge.collectAsState()
+                val isFaSet = ir.jefflab.app.ui.jeff.JeffI18n.isPersian(context)
+                var showUpdatesDialog by remember { mutableStateOf(false) }
+                val pendingUpd by ir.jefflab.app.jeff.JeffAutoUpdateManager.pendingUpdate.collectAsState()
+                if (showUpdatesDialog) {
+                    ir.jefflab.app.jeff.JeffUpdatesSettingsDialog(onDismiss = { showUpdatesDialog = false })
+                }
+                SettingsItem(
+                    icon = Icons.Outlined.SystemUpdate,
+                    iconColor = Color(0xFF007AFF),
+                    title = if (isFaSet) "بروزرسانی‌ها (Auto-Updates)" else "Updates",
+                    subtitle = pendingUpd?.let {
+                        if (isFaSet) "نسخه جدید ${it.version} در دسترس است" else "Version ${it.version} available"
+                    } ?: if (isFaSet) "بررسی خودکار از jefflab.ir" else "Auto-check via jefflab.ir",
+                    onClick = { showUpdatesDialog = true },
+                    badge = pendingUpd != null,
+                )
                 SettingsItem(
                     icon = Icons.Outlined.Info,
                     iconColor = Color(0xFF007AFF),

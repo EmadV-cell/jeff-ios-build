@@ -40,6 +40,14 @@ struct AboutView: View {
                 .listRowBackground(Color.clear)
             }
 
+            Section(JeffL10n.t("Updates", fa: "بروزرسانی")) {
+                NavigationLink {
+                    JeffUpdatesView()
+                } label: {
+                    Label(JeffL10n.t("Updates & Auto-Updates", fa: "بروزرسانی‌ها و آپدیت خودکار"), systemImage: "arrow.down.app")
+                }
+            }
+
             Section(JeffL10n.t("Links", fa: "لینک‌ها")) {
                 if let siteUrl = URL(string: "https://jefflab.ir") {
                     Link(destination: siteUrl) {

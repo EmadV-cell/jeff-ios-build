@@ -1,6 +1,11 @@
 package ir.jefflab.app.ui.settings
 
 import androidx.compose.foundation.Image
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.collectAsState
+import androidx.compose.material.icons.outlined.SystemUpdate
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
@@ -105,6 +110,25 @@ fun AboutScreen(onBack: () -> Unit) {
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 textAlign = TextAlign.Center,
                 modifier = Modifier.padding(horizontal = 24.dp),
+            )
+        }
+
+        val isFaAbout = ir.jefflab.app.ui.jeff.JeffI18n.isPersian(context)
+        var showAboutUpdates by remember { mutableStateOf(false) }
+        val aboutPending by ir.jefflab.app.jeff.JeffAutoUpdateManager.pendingUpdate.collectAsState()
+        if (showAboutUpdates) {
+            ir.jefflab.app.jeff.JeffUpdatesSettingsDialog(onDismiss = { showAboutUpdates = false })
+        }
+        SettingsSection(header = if (isFaAbout) "بروزرسانی" else "Updates") {
+            SettingsRow(
+                icon = Icons.Outlined.SystemUpdate,
+                iconColor = tileBlue,
+                title = if (isFaAbout) "بروزرسانی خودکار و بررسی نسخه" else "Updates & Auto-Updates",
+                subtitle = aboutPending?.let {
+                    if (isFaAbout) "نسخه ${it.version} آماده دریافت است" else "Version ${it.version} ready"
+                } ?: if (isFaAbout) "متصل به jefflab.ir" else "Connected to jefflab.ir",
+                onClick = { showAboutUpdates = true },
+                showDivider = false,
             )
         }
 

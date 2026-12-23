@@ -26,7 +26,9 @@ import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -68,6 +70,8 @@ data class JeffMandatoryUpdateInfo(
 )
 
 object JeffAutoUpdateManager {
+    private const val PREFS = "jeff_auto_update_prefs_v1"
+    private const val KEY_AUTO_CHECK = "auto_update_enabled"
     private const val FEED_URL = "https://jefflab.ir/api/v1/app/releases/latest"
     private const val WEBSITE_DOWNLOAD_URL = "https://jefflab.ir/#download"
     private val ALLOWED_HOSTS = setOf("jefflab.ir", "www.jefflab.ir", "api.jefflab.ir")
@@ -76,8 +80,20 @@ object JeffAutoUpdateManager {
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
+    private val _autoCheckEnabled = MutableStateFlow(true)
+    val autoCheckEnabled: StateFlow<Boolean> = _autoCheckEnabled.asStateFlow()
+
     private val _pendingUpdate = MutableStateFlow<JeffMandatoryUpdateInfo?>(null)
     val pendingUpdate: StateFlow<JeffMandatoryUpdateInfo?> = _pendingUpdate.asStateFlow()
+
+    private val _latestVersion = MutableStateFlow<String?>(null)
+    val latestVersion: StateFlow<String?> = _latestVersion.asStateFlow()
+
+    private val _checking = MutableStateFlow(false)
+    val checking: StateFlow<Boolean> = _checking.asStateFlow()
+
+    private val _lastStatusMsg = MutableStateFlow<String?>(null)
+    val lastStatusMsg: StateFlow<String?> = _lastStatusMsg.asStateFlow()
 
     private val _downloading = MutableStateFlow(false)
     val downloading: StateFlow<Boolean> = _downloading.asStateFlow()
@@ -91,8 +107,27 @@ object JeffAutoUpdateManager {
     private val _readyApk = MutableStateFlow<File?>(null)
     val readyApk: StateFlow<File?> = _readyApk.asStateFlow()
 
-    @Volatile
-    private var lastCheckMs: Long = 0L
+    private val _dismissedForSession = MutableStateFlow(false)
+    val dismissedForSession: StateFlow<Boolean> = _dismissedForSession.asStateFlow()
+
+    @Volatile private var lastCheckMs: Long = 0L
+    @Volatile private var prefsLoaded = false
+
+    fun init(context: Context) {
+        if (prefsLoaded) return
+        prefsLoaded = true
+        val enabled = context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            .getBoolean(KEY_AUTO_CHECK, true)
+        _autoCheckEnabled.value = enabled
+    }
+
+    fun setAutoCheckEnabled(context: Context, enabled: Boolean) {
+        prefsLoaded = true
+        _autoCheckEnabled.value = enabled
+        context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            .edit().putBoolean(KEY_AUTO_CHECK, enabled).apply()
+        if (enabled) checkForUpdate(context, force = true, manual = false)
+    }
 
     fun isSafeUrl(raw: String): Boolean {
         return runCatching {
@@ -120,13 +155,24 @@ object JeffAutoUpdateManager {
         return 0
     }
 
-    fun checkForUpdate(context: Context, force: Boolean = false) {
+    fun showUpdatePopupNow() {
+        _dismissedForSession.value = false
+    }
+
+    fun checkForUpdate(context: Context, force: Boolean = false, manual: Boolean = false) {
+        init(context)
+        if (!manual && !_autoCheckEnabled.value) return
+        if (_checking.value) return
         val now = System.currentTimeMillis()
-        if (!force && now - lastCheckMs < 60_000L && _pendingUpdate.value == null) return
+        if (!force && !manual && now - lastCheckMs < 60_000L && _pendingUpdate.value == null) return
         lastCheckMs = now
         val appCtx = context.applicationContext
+        val isFa = JeffI18n.isPersian(appCtx)
+        _checking.value = true
+        if (manual) _lastStatusMsg.value = null
+
         scope.launch {
-            runCatching {
+            try {
                 val conn = (URL(FEED_URL).openConnection() as HttpURLConnection).apply {
                     connectTimeout = 10_000
                     readTimeout = 12_000
@@ -137,17 +183,25 @@ object JeffAutoUpdateManager {
                     instanceFollowRedirects = false
                 }
                 try {
-                    if (conn.responseCode !in 200..299) return@runCatching
+                    if (conn.responseCode !in 200..299) {
+                        if (manual) _lastStatusMsg.value = if (isFa) "خطا در ارتباط با سرور (${conn.responseCode})" else "Server error (${conn.responseCode})"
+                        return@launch
+                    }
                     val raw = conn.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() }
                     val root = JSONObject(raw)
-                    if (!root.optBoolean("ok", false)) return@runCatching
-                    val andObj = root.optJSONObject("platforms")?.optJSONObject("android") ?: return@runCatching
+                    if (!root.optBoolean("ok", false)) return@launch
+                    val andObj = root.optJSONObject("platforms")?.optJSONObject("android") ?: return@launch
                     val avail = andObj.optBoolean("available", false)
                     val srvVer = andObj.optString("version", "").trim()
                     val dlUrl = andObj.optString("url", "").trim()
-                    if (!avail || srvVer.isEmpty() || !isSafeUrl(dlUrl)) return@runCatching
+                    if (srvVer.isNotEmpty()) _latestVersion.value = srvVer
+                    if (!avail || srvVer.isEmpty() || !isSafeUrl(dlUrl)) {
+                        if (manual) _lastStatusMsg.value = if (isFa) "نسخه جدیدی ثبت نشده است." else "No release available right now."
+                        return@launch
+                    }
                     val curVer = BuildConfig.VERSION_NAME
                     if (compareVersions(srvVer, curVer) > 0) {
+                        _dismissedForSession.value = false
                         _pendingUpdate.value = JeffMandatoryUpdateInfo(
                             version = srvVer,
                             downloadUrl = dlUrl,
@@ -157,14 +211,20 @@ object JeffAutoUpdateManager {
                             sha256 = andObj.optString("sha256", "").trim().lowercase(Locale.ROOT),
                             releaseNotes = andObj.optString("release_notes", "").trim(),
                         )
+                        _lastStatusMsg.value = if (isFa) "نسخه جدید $srvVer آماده است!" else "New version $srvVer is available!"
                     } else {
                         _pendingUpdate.value = null
                         _readyApk.value = null
                         _errorMsg.value = null
+                        if (manual) _lastStatusMsg.value = if (isFa) "برنامه روی آخرین نسخه ($curVer) است." else "You're up to date (v$curVer)."
                     }
                 } finally {
                     conn.disconnect()
                 }
+            } catch (_: Throwable) {
+                if (manual) _lastStatusMsg.value = if (isFa) "اتصال به jefflab.ir برقرار نشد." else "Could not reach jefflab.ir."
+            } finally {
+                _checking.value = false
             }
         }
     }
@@ -232,9 +292,9 @@ object JeffAutoUpdateManager {
         }
         if (curSigs.isNotEmpty() && newSigs.isNotEmpty() && curSigs.intersect(newSigs).isEmpty()) {
             return if (isFa) {
-                "کلید امضای نسخه جدید با نسخه فعلی متفاوت است؛ از دکمه «دانلود از سایت» استفاده کنید و پس از بکاپ، یک‌بار نسخه جدید را نصب نمایید."
+                "کلید امضای نسخه جدید با نسخه فعلی متفاوت است؛ از دکمه «دانلود از سایت» استفاده کنید و پس از بکاپ یک‌بار نصب نمایید."
             } else {
-                "The new release uses a different signing key. Please download from the website and reinstall once after backing up."
+                "The new release uses a different signing key. Download from the website and reinstall once after backing up."
             }
         }
         return null
@@ -277,32 +337,26 @@ object JeffAutoUpdateManager {
                                 if (r <= 0) break
                                 out.write(buf, 0, r)
                                 got += r
-                                if (total > 0L) {
-                                    _progress.value = (got.toFloat() / total.toFloat()).coerceIn(0f, 1f)
-                                }
+                                if (total > 0L) _progress.value = (got.toFloat() / total.toFloat()).coerceIn(0f, 1f)
                             }
                         }
                     }
                 } finally {
                     conn.disconnect()
                 }
-                // Check ZIP/APK magic bytes (PK\x03\x04)
                 val head = ByteArray(4)
                 val hn = tmp.inputStream().use { it.read(head) }
                 if (hn < 4 || head[0] != 0x50.toByte() || head[1] != 0x4B.toByte() || head[2] != 0x03.toByte() || head[3] != 0x04.toByte()) {
                     throw IllegalStateException(if (isFa) "فایل دریافتی نامعتبر است." else "Downloaded file is corrupted.")
                 }
-                // Strict SHA-256 verification when provided by server
                 if (HEX64_RE.matches(info.sha256)) {
                     val actual = sha256Hex(tmp)
                     if (!actual.equals(info.sha256, ignoreCase = true)) {
-                        throw IllegalStateException(if (isFa) "بررسی امنیتی SHA-256 ناموفق بود. دانلود لغو شد." else "Security SHA-256 verification failed.")
+                        throw IllegalStateException(if (isFa) "بررسی امنیتی SHA-256 ناموفق بود." else "Security SHA-256 verification failed.")
                     }
                 }
                 val pkgErr = verifyApkSignatureAndPackage(appCtx, tmp)
-                if (pkgErr != null) {
-                    throw IllegalStateException(pkgErr)
-                }
+                if (pkgErr != null) throw IllegalStateException(pkgErr)
                 if (dst.exists()) dst.delete()
                 if (!tmp.renameTo(dst)) {
                     tmp.copyTo(dst, overwrite = true)
@@ -310,9 +364,7 @@ object JeffAutoUpdateManager {
                 }
                 _readyApk.value = dst
                 _progress.value = 1f
-                withContext(Dispatchers.Main) {
-                    launchInstaller(appCtx, dst)
-                }
+                withContext(Dispatchers.Main) { launchInstaller(appCtx, dst) }
             } catch (t: Throwable) {
                 runCatching { if (tmp.exists()) tmp.delete() }
                 _errorMsg.value = t.message ?: if (isFa) "خطا در دانلود آپدیت." else "Update download failed."
@@ -364,7 +416,9 @@ object JeffAutoUpdateManager {
 @Composable
 fun JeffMandatoryUpdateOverlay() {
     val info by JeffAutoUpdateManager.pendingUpdate.collectAsState()
+    val dismissed by JeffAutoUpdateManager.dismissedForSession.collectAsState()
     val current = info ?: return
+    if (dismissed) return
     val context = LocalContext.current
     val isFa = JeffI18n.isPersian(context)
     val downloading by JeffAutoUpdateManager.downloading.collectAsState()
@@ -375,83 +429,47 @@ fun JeffMandatoryUpdateOverlay() {
 
     Dialog(
         onDismissRequest = {},
-        properties = DialogProperties(
-            dismissOnBackPress = false,
-            dismissOnClickOutside = false,
-            usePlatformDefaultWidth = false,
-        ),
+        properties = DialogProperties(dismissOnBackPress = false, dismissOnClickOutside = false, usePlatformDefaultWidth = false),
     ) {
         Surface(
             shape = RoundedCornerShape(22.dp),
             color = MaterialTheme.colorScheme.surfaceContainerHigh,
             tonalElevation = 8.dp,
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 24.dp),
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 24.dp),
         ) {
-            Column(
-                modifier = Modifier.padding(22.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp),
-            ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                ) {
-                    Icon(
-                        Icons.Default.SystemUpdate,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.onSurface,
-                        modifier = Modifier.size(26.dp),
-                    )
+            Column(modifier = Modifier.padding(22.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Icon(Icons.Default.SystemUpdate, contentDescription = null, tint = MaterialTheme.colorScheme.onSurface, modifier = Modifier.size(26.dp))
                     Text(
-                        text = if (isFa) "بروزرسانی اجباری Jeff" else "Mandatory Update Available",
-                        fontSize = 17.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = MaterialTheme.colorScheme.onSurface,
+                        text = if (isFa) "بروزرسانی جدید در دسترس است" else "Update Available",
+                        fontSize = 17.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurface,
                     )
                 }
                 Text(
                     text = if (isFa) {
-                        "نسخه جدید (${current.version}) منتشر شده است. برای ادامه استفاده ایمن از برنامه، لطفاً به آخرین نسخه بروزرسانی کنید." +
-                            if (sizeText.isNotBlank()) "\nحجم فایل: $sizeText" else ""
+                        "نسخه جدید (${current.version}) منتشر شده است. برای ادامه استفاده ایمن، به آخرین نسخه بروزرسانی کنید." +
+                            if (sizeText.isNotBlank()) "\nحجم: $sizeText" else ""
                     } else {
                         "Version ${current.version} is now available. Please update to continue using Jeff safely." +
                             if (sizeText.isNotBlank()) "\nSize: $sizeText" else ""
                     },
-                    fontSize = 13.5.sp,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    lineHeight = 20.sp,
+                    fontSize = 13.5.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, lineHeight = 20.sp,
                 )
                 if (current.releaseNotes.isNotBlank()) {
                     Text(
                         text = current.releaseNotes,
-                        fontSize = 12.5.sp,
-                        color = MaterialTheme.colorScheme.onSurface,
-                        modifier = Modifier
-                            .fillMaxWidth()
+                        fontSize = 12.5.sp, color = MaterialTheme.colorScheme.onSurface,
+                        modifier = Modifier.fillMaxWidth()
                             .background(MaterialTheme.colorScheme.onSurface.copy(alpha = 0.06f), RoundedCornerShape(12.dp))
                             .padding(12.dp),
                     )
                 }
                 if (downloading) {
-                    LinearProgressIndicator(
-                        progress = { progress.coerceIn(0f, 1f) },
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(6.dp),
-                    )
-                    Text(
-                        text = "${(progress * 100).toInt()}%",
-                        fontSize = 12.sp,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
+                    LinearProgressIndicator(progress = { progress.coerceIn(0f, 1f) }, modifier = Modifier.fillMaxWidth().height(6.dp))
+                    Text("${(progress * 100).toInt()}%", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
                 if (!err.isNullOrBlank()) {
-                    Text(
-                        text = err.orEmpty(),
-                        fontSize = 12.sp,
-                        color = MaterialTheme.colorScheme.error,
-                    )
+                    Text(err.orEmpty(), fontSize = 12.sp, color = MaterialTheme.colorScheme.error)
                 }
                 Button(
                     onClick = { JeffAutoUpdateManager.startDownloadAndInstall(context, current) },
@@ -464,7 +482,7 @@ fun JeffMandatoryUpdateOverlay() {
                         Spacer(Modifier.width(8.dp))
                     }
                     Text(
-                        text = when {
+                        when {
                             downloading -> if (isFa) "در حال دانلود امن..." else "Downloading..."
                             ready != null -> if (isFa) "نصب نسخه ${current.version}" else "Install v${current.version}"
                             else -> if (isFa) "دانلود و نصب مستقیم" else "Download & Install"
@@ -477,7 +495,68 @@ fun JeffMandatoryUpdateOverlay() {
                     shape = RoundedCornerShape(12.dp),
                     modifier = Modifier.fillMaxWidth(),
                 ) {
-                    Text(text = if (isFa) "دانلود از سایت (jefflab.ir)" else "Download from Website")
+                    Text(if (isFa) "دانلود از سایت (jefflab.ir)" else "Download from Website")
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun JeffUpdatesSettingsDialog(onDismiss: () -> Unit) {
+    val context = LocalContext.current
+    val isFa = JeffI18n.isPersian(context)
+    val autoOn by JeffAutoUpdateManager.autoCheckEnabled.collectAsState()
+    val checking by JeffAutoUpdateManager.checking.collectAsState()
+    val latest by JeffAutoUpdateManager.latestVersion.collectAsState()
+    val pending by JeffAutoUpdateManager.pendingUpdate.collectAsState()
+    val statusMsg by JeffAutoUpdateManager.lastStatusMsg.collectAsState()
+
+    Dialog(onDismissRequest = onDismiss) {
+        Surface(shape = RoundedCornerShape(20.dp), color = MaterialTheme.colorScheme.surfaceContainerHigh, modifier = Modifier.fillMaxWidth()) {
+            Column(modifier = Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Text(if (isFa) "بروزرسانی‌ها (Updates)" else "Updates", fontSize = 17.sp, fontWeight = FontWeight.Bold)
+                Text(
+                    if (isFa) "نسخه فعلی: ${BuildConfig.VERSION_NAME}" + (latest?.let { "\nآخرین نسخه روی سرور: $it" } ?: "")
+                    else "Current version: ${BuildConfig.VERSION_NAME}" + (latest?.let { "\nLatest on server: $it" } ?: ""),
+                    fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(if (isFa) "بررسی خودکار آپدیت" else "Auto-Updates", fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+                        Text(if (isFa) "بررسی خودکار نسخه جدید از jefflab.ir" else "Automatically check jefflab.ir for updates", fontSize = 11.5.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                    Switch(checked = autoOn, onCheckedChange = { JeffAutoUpdateManager.setAutoCheckEnabled(context, it) })
+                }
+                if (!statusMsg.isNullOrBlank()) {
+                    Text(statusMsg.orEmpty(), fontSize = 12.5.sp, color = MaterialTheme.colorScheme.onSurface)
+                }
+                Button(
+                    onClick = { JeffAutoUpdateManager.checkForUpdate(context, force = true, manual = true) },
+                    enabled = !checking,
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    if (checking) {
+                        CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
+                        Spacer(Modifier.width(8.dp))
+                    }
+                    Text(if (checking) (if (isFa) "در حال بررسی..." else "Checking...") else (if (isFa) "بررسی نسخه جدید" else "Check for Updates"))
+                }
+                pending?.let { p ->
+                    OutlinedButton(
+                        onClick = {
+                            onDismiss()
+                            JeffAutoUpdateManager.showUpdatePopupNow()
+                        },
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Text(if (isFa) "نصب نسخه ${p.version}" else "Update to v${p.version}")
+                    }
+                }
+                TextButton(onClick = onDismiss, modifier = Modifier.align(Alignment.End)) {
+                    Text(if (isFa) "بستن" else "Close")
                 }
             }
         }

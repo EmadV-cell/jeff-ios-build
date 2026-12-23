@@ -1019,6 +1019,11 @@ final class JeffLabAuthManager: ObservableObject {
         }
     }
 
+    var isFreePlan: Bool {
+        guard let sub = subscription, sub.enrolled else { return false }
+        return sub.isFree || sub.planKey.lowercased() == "free"
+    }
+
     func isPackAllowed(_ rawModelId: String) -> Bool {
         let pack = JeffModelMeta.canonicalId(for: rawModelId).lowercased()
         if let sub = subscription, sub.enrolled {
@@ -1264,9 +1269,16 @@ final class JeffModeManager: ObservableObject {
         }
     }
 
+    private static let v5MigratedKey = "jeff_mode_default_chat_v5"
     private init() {
-        let raw = UserDefaults.standard.string(forKey: JeffModeStore.defaultsKey) ?? "do"
-        self.mode = raw == "chat" ? .chat : .doMode
+        if !UserDefaults.standard.bool(forKey: Self.v5MigratedKey) {
+            UserDefaults.standard.set(true, forKey: Self.v5MigratedKey)
+            UserDefaults.standard.set("chat", forKey: JeffModeStore.defaultsKey)
+            self.mode = .chat
+            return
+        }
+        let raw = UserDefaults.standard.string(forKey: JeffModeStore.defaultsKey) ?? "chat"
+        self.mode = raw == "do" ? .doMode : .chat
     }
 
     var isDoMode: Bool { mode == .doMode }
