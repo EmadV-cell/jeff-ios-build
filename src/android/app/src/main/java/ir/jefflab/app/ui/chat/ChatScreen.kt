@@ -3011,9 +3011,10 @@ fun ChatScreen(
                         )
                         val jeffAuthTopState by ir.jefflab.app.jeff.JeffLabAuthManager.state.collectAsState()
                         val isFreeTierTop = jeffAuthTopState.subscription?.let { it.enrolled && (it.isFree || it.planKey.equals("free", ignoreCase = true)) } == true
+                        val topCfg by providerRepository.config.collectAsState()
                         LaunchedEffect(isFreeTierTop, modelName) {
                             if (isFreeTierTop && !modelName.contains("lite", ignoreCase = true)) {
-                                config.modelEntries.firstOrNull { it.model.id.contains("lite", ignoreCase = true) }?.let {
+                                topCfg.modelEntries.firstOrNull { it.model.id.contains("lite", ignoreCase = true) }?.let {
                                     viewModel.selectEntry(it.id)
                                 }
                             }
