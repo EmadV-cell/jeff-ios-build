@@ -28,7 +28,7 @@ CACHE_DIR="$SCRIPT_DIR/.cache"
 
 # Alpine configuration - aarch64 for ARM64 emulation
 ALPINE_VERSION="${1:-3.21}"
-ALPINE_MINOR="0"
+ALPINE_MINOR="3"
 ALPINE_ARCH="aarch64"  # ARM64 for iSH-ARM64 emulation
 ALPINE_MIRROR="https://dl-cdn.alpinelinux.org/alpine"
 

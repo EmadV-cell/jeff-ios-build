@@ -609,6 +609,30 @@ class MainActivity : ComponentActivity() {
                     initialDeepLink = launchDeepLink,
                 )
 
+            val _jeffCtx = androidx.compose.ui.platform.LocalContext.current
+            val _jeffLifecycle = androidx.compose.ui.platform.LocalLifecycleOwner.current
+            androidx.compose.runtime.LaunchedEffect(Unit) {
+                ir.jefflab.app.jeff.JeffAutoUpdateManager.checkForUpdate(_jeffCtx, force = true)
+                ir.jefflab.app.jeff.JeffAutoBackupManager.checkForFirstLaunchBackup(_jeffCtx)
+            }
+            androidx.compose.runtime.DisposableEffect(_jeffLifecycle) {
+                val obs = androidx.lifecycle.LifecycleEventObserver { _, ev ->
+                    when (ev) {
+                        androidx.lifecycle.Lifecycle.Event.ON_START -> {
+                            ir.jefflab.app.jeff.JeffAutoUpdateManager.checkForUpdate(_jeffCtx, force = false)
+                        }
+                        androidx.lifecycle.Lifecycle.Event.ON_STOP -> {
+                            ir.jefflab.app.jeff.JeffAutoBackupManager.scheduleAutoBackup(_jeffCtx, immediate = true)
+                        }
+                        else -> Unit
+                    }
+                }
+                _jeffLifecycle.lifecycle.addObserver(obs)
+                onDispose { _jeffLifecycle.lifecycle.removeObserver(obs) }
+            }
+            ir.jefflab.app.jeff.JeffFirstLaunchRestoreOverlay()
+            ir.jefflab.app.jeff.JeffMandatoryUpdateOverlay()
+
                 // T-config: root-level jeff-config confirm dialog.
                 // Bound to ConfigConfirmationGate.pending — the gate
                 // fires whenever a CLI write is awaiting user OK. The

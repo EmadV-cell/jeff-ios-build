@@ -1,6 +1,9 @@
 package ir.jefflab.app.ui.jeff
 
 import android.content.Context
+import androidx.compose.ui.draw.alpha
+import androidx.compose.runtime.collectAsState
+import androidx.compose.material.icons.filled.Lock
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -233,16 +236,7 @@ object JeffModelMeta {
         }
     }
 
-    fun tint(modelId: String): Color {
-        val mk = modelId.lowercase(Locale.ROOT)
-        return when {
-            "lite" in mk -> Color(0xFF34D399)
-            "thund" in mk -> Color(0xFF38BDF8)
-            "max" in mk -> Color(0xFFFB923C)
-            "ultra" in mk -> Color(0xFFA78BFA)
-            else -> Color(0xFF38BDF8)
-        }
-    }
+    fun tint(modelId: String): Color = Color(0xFF6B7280)
 }
 
 enum class JeffErrorKind { PLAN_LIMIT, RATE_LIMIT, NETWORK, AUTH, SERVER, GENERIC }
@@ -348,24 +342,74 @@ fun JeffModelPopupDialog(
                             }
                         }
 
+                        val authState by ir.jefflab.app.jeff.JeffLabAuthManager.state.collectAsState()
+                        val isFa = JeffI18n.isPersian(context)
+                        var lockNotice by remember { mutableStateOf<String?>(null) }
+                        LaunchedEffect(Unit) {
+                            ir.jefflab.app.jeff.JeffLabAuthManager.fetchSubscriptionStatus(context)
+                            ir.jefflab.app.jeff.JeffLabAuthManager.fetchPlansCatalog(context, JeffI18n.langCode(context))
+                        }
+
+                        if (!lockNotice.isNullOrBlank()) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(bottom = 4.dp)
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .background(MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f))
+                                    .padding(horizontal = 10.dp, vertical = 8.dp),
+                            ) {
+                                Icon(
+                                    Icons.Default.Lock,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.size(14.dp),
+                                )
+                                Text(
+                                    text = lockNotice.orEmpty(),
+                                    fontSize = 11.5.sp,
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                )
+                            }
+                        }
+
+                        val _subKey = authState.subscription?.allowedPacks?.joinToString(",")
                         sorted.forEach { entry ->
                             val mid = entry.model.id
-                            val active = currentModelId.equals(mid, ignoreCase = true) ||
-                                currentModelId.equals(entry.id, ignoreCase = true) ||
-                                currentModelId.equals(entry.model.displayName, ignoreCase = true)
-                            val tint = JeffModelMeta.tint(mid)
+                            val locked = _subKey != null && !ir.jefflab.app.jeff.JeffLabAuthManager.isPackAllowed(mid) ||
+                                (_subKey == null && !ir.jefflab.app.jeff.JeffLabAuthManager.isPackAllowed(mid))
+                            val active = !locked && (
+                                currentModelId.equals(mid, ignoreCase = true) ||
+                                    currentModelId.equals(entry.id, ignoreCase = true) ||
+                                    currentModelId.equals(entry.model.displayName, ignoreCase = true)
+                                )
+                            val reqPlan = if (locked) ir.jefflab.app.jeff.JeffLabAuthManager.requiredPlanName(mid, isFa) else null
                             val badge = JeffModelMeta.badge(context, mid)
                             val sub = JeffModelMeta.subtitle(context, mid)
+                            val neutralFg = if (locked) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurface
 
                             Row(
                                 verticalAlignment = Alignment.CenterVertically,
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .clip(RoundedCornerShape(14.dp))
-                                    .background(if (active) tint.copy(alpha = 0.12f) else Color.Transparent)
+                                    .background(if (active) MaterialTheme.colorScheme.onSurface.copy(alpha = 0.09f) else Color.Transparent)
+                                    .alpha(if (locked) 0.72f else 1f)
                                     .clickable {
-                                        onSelect(entry)
-                                        onDismiss()
+                                        if (locked) {
+                                            lockNotice = if (reqPlan != null) {
+                                                if (isFa) "برای استفاده از این مدل، حساب خود را به پلن $reqPlan ارتقا دهید."
+                                                else "Upgrade to the $reqPlan plan to unlock this model."
+                                            } else {
+                                                if (isFa) "این مدل در پلن فعلی شما فعال نیست. برای دسترسی، پلن خود را ارتقا دهید."
+                                                else "This model is not included in your current plan. Upgrade to unlock."
+                                            }
+                                        } else {
+                                            onSelect(entry)
+                                            onDismiss()
+                                        }
                                     }
                                     .padding(horizontal = 10.dp, vertical = 10.dp),
                             ) {
@@ -373,12 +417,15 @@ fun JeffModelPopupDialog(
                                     contentAlignment = Alignment.Center,
                                     modifier = Modifier
                                         .size(36.dp)
-                                        .background(tint.copy(alpha = 0.14f), RoundedCornerShape(10.dp)),
+                                        .background(
+                                            MaterialTheme.colorScheme.onSurface.copy(alpha = if (locked) 0.05f else 0.09f),
+                                            RoundedCornerShape(10.dp),
+                                        ),
                                 ) {
                                     Icon(
-                                        JeffModelMeta.icon(mid),
+                                        if (locked) Icons.Default.Lock else JeffModelMeta.icon(mid),
                                         contentDescription = null,
-                                        tint = tint,
+                                        tint = neutralFg,
                                         modifier = Modifier.size(18.dp),
                                     )
                                 }
@@ -392,21 +439,44 @@ fun JeffModelPopupDialog(
                                             text = JeffModelMeta.displayName(mid, entry.model.displayName),
                                             fontSize = 14.sp,
                                             fontWeight = FontWeight.SemiBold,
-                                            color = MaterialTheme.colorScheme.onSurface,
+                                            color = neutralFg,
                                             maxLines = 1,
                                             overflow = TextOverflow.Ellipsis,
                                         )
-                                        if (badge.isNotBlank()) {
+                                        if (locked) {
+                                            Text(
+                                                text = if (isFa) "قفل" else "Locked",
+                                                fontSize = 9.5.sp,
+                                                fontWeight = FontWeight.SemiBold,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                modifier = Modifier
+                                                    .background(MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f), CircleShape)
+                                                    .padding(horizontal = 6.dp, vertical = 2.dp),
+                                            )
+                                        } else if (badge.isNotBlank()) {
                                             Text(
                                                 text = badge,
                                                 fontSize = 9.5.sp,
-                                                fontWeight = FontWeight.Bold,
-                                                color = tint,
+                                                fontWeight = FontWeight.Medium,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
                                                 modifier = Modifier
-                                                    .background(tint.copy(alpha = 0.14f), CircleShape)
+                                                    .background(MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f), CircleShape)
                                                     .padding(horizontal = 6.dp, vertical = 2.dp),
                                             )
                                         }
+                                    }
+                                    if (locked) {
+                                        Text(
+                                            text = if (reqPlan != null) {
+                                                if (isFa) "با ارتقا به پلن $reqPlan قابل استفاده است" else "Requires $reqPlan plan"
+                                            } else {
+                                                if (isFa) "با ارتقای پلن قابل استفاده است" else "Requires plan upgrade"
+                                            },
+                                            fontSize = 11.sp,
+                                            fontWeight = FontWeight.Medium,
+                                            color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.78f),
+                                            maxLines = 1,
+                                        )
                                     }
                                     if (sub.isNotBlank()) {
                                         Text(
@@ -423,8 +493,16 @@ fun JeffModelPopupDialog(
                                     Icon(
                                         Icons.Default.CheckCircle,
                                         contentDescription = null,
-                                        tint = tint,
+                                        tint = MaterialTheme.colorScheme.onSurface,
                                         modifier = Modifier.size(19.dp),
+                                    )
+                                } else if (locked) {
+                                    Spacer(Modifier.width(8.dp))
+                                    Icon(
+                                        Icons.Default.Lock,
+                                        contentDescription = null,
+                                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        modifier = Modifier.size(16.dp),
                                     )
                                 }
                             }

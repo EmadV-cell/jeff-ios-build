@@ -131,8 +131,26 @@ android {
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro"
             )
-            signingConfig = signingConfigs.getByName("debug")
+            val ksPath = System.getenv("JEFF_KEYSTORE_PATH")
+            val ksPass = System.getenv("JEFF_KEYSTORE_PASSWORD")
+            val kAlias = System.getenv("JEFF_KEY_ALIAS")
+            val kPass = System.getenv("JEFF_KEY_PASSWORD")
+            if (!ksPath.isNullOrBlank() && !ksPass.isNullOrBlank() && !kAlias.isNullOrBlank() && !kPass.isNullOrBlank() && file(ksPath).exists()) {
+                val relSign = signingConfigs.findByName("release") ?: signingConfigs.create("release") {
+                    storeFile = file(ksPath)
+                    storePassword = ksPass
+                    keyAlias = kAlias
+                    keyPassword = kPass
+                }
+                signingConfig = relSign
+            } else {
+                signingConfig = signingConfigs.getByName("debug")
+            }
         }
+    }
+
+    androidResources {
+        noCompress += listOf("gz")
     }
 
     // [T15-channels] Where a build is distributed. Same applicationId, same

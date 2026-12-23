@@ -438,12 +438,7 @@ enum JeffModelMeta {
     }
 
     static func tint(for modelId: String) -> Color {
-        let mk = modelId.lowercased()
-        if mk.contains("lite") { return Color(red: 0.20, green: 0.83, blue: 0.60) }
-        if mk.contains("thund") { return Color(red: 0.22, green: 0.74, blue: 0.97) }
-        if mk.contains("max") { return Color(red: 0.98, green: 0.60, blue: 0.24) }
-        if mk.contains("ultra") { return Color(red: 0.69, green: 0.51, blue: 0.98) }
-        return .blue
+        return .primary
     }
 }
 
@@ -2658,3 +2653,195 @@ struct JeffVideoLinkCardsView: View {
     }
 }
 
+
+
+// MARK: - Jeff 4.0 Mandatory Secure Auto-Update Manager
+struct JeffIOSUpdateInfo: Equatable {
+    let version: String
+    let downloadURL: URL
+    let sizeBytes: Int64
+    let sizeLabelFa: String
+    let sizeLabelEn: String
+    let releaseNotes: String
+}
+
+@MainActor
+final class JeffAutoUpdateManager: ObservableObject {
+    static let shared = JeffAutoUpdateManager()
+    private static let feedURL = URL(string: "https://jefflab.ir/api/v1/app/releases/latest")!
+    private static let websiteURL = URL(string: "https://jefflab.ir/#download")!
+    private static let allowedHosts: Set<String> = ["jefflab.ir", "www.jefflab.ir", "api.jefflab.ir"]
+
+    @Published private(set) var pendingUpdate: JeffIOSUpdateInfo? = nil
+    @Published private(set) var checking: Bool = false
+    private var lastCheckDate: Date = .distantPast
+
+    private init() {}
+
+    static func isSafeURL(_ url: URL) -> Bool {
+        guard let sch = url.scheme?.lowercased(), sch == "https",
+              let host = url.host?.lowercased(), allowedHosts.contains(host) else {
+            return false
+        }
+        return true
+    }
+
+    private static func parseParts(_ raw: String) -> [Int]? {
+        var s = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        if s.hasPrefix("v") || s.hasPrefix("V") { s.removeFirst() }
+        let comps = s.split(separator: ".")
+        guard !comps.isEmpty, comps.count <= 4 else { return nil }
+        var out: [Int] = []
+        for c in comps {
+            guard let v = Int(c) else { return nil }
+            out.append(v)
+        }
+        return out
+    }
+
+    static func compareVersions(_ a: String, _ b: String) -> Int {
+        let pa = parseParts(a) ?? [0]
+        let pb = parseParts(b) ?? [0]
+        let n = max(pa.count, pb.count)
+        for i in 0..<n {
+            let va = i < pa.count ? pa[i] : 0
+            let vb = i < pb.count ? pb[i] : 0
+            if va != vb { return va < vb ? -1 : 1 }
+        }
+        return 0
+    }
+
+    func checkForUpdate(force: Bool = false) {
+        if checking { return }
+        if !force && Date().timeIntervalSince(lastCheckDate) < 60 && pendingUpdate == nil { return }
+        lastCheckDate = Date()
+        checking = true
+        let currentVer = (Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String) ?? "1.0.0"
+
+        Task {
+            defer { self.checking = false }
+            var req = URLRequest(url: Self.feedURL)
+            req.httpMethod = "GET"
+            req.timeoutInterval = 12
+            req.setValue("application/json", forHTTPHeaderField: "Accept")
+            req.setValue("no-store", forHTTPHeaderField: "Cache-Control")
+            req.setValue("JeffApp-iOS/\(currentVer)", forHTTPHeaderField: "User-Agent")
+            guard let (data, resp) = try? await URLSession.shared.data(for: req),
+                  let http = resp as? HTTPURLResponse, (200...299).contains(http.statusCode),
+                  let root = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any],
+                  (root["ok"] as? Bool) == true,
+                  let platforms = root["platforms"] as? [String: Any],
+                  let iosObj = platforms["ios"] as? [String: Any] else {
+                return
+            }
+            let avail = (iosObj["available"] as? Bool) ?? false
+            let srvVer = ((iosObj["version"] as? String) ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+            let urlStr = ((iosObj["url"] as? String) ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+            guard avail, !srvVer.isEmpty, let dlURL = URL(string: urlStr), Self.isSafeURL(dlURL) else {
+                return
+            }
+            if Self.compareVersions(srvVer, currentVer) > 0 {
+                self.pendingUpdate = JeffIOSUpdateInfo(
+                    version: srvVer,
+                    downloadURL: dlURL,
+                    sizeBytes: (iosObj["size_bytes"] as? NSNumber)?.int64Value ?? 0,
+                    sizeLabelFa: (iosObj["size_fa"] as? String) ?? "",
+                    sizeLabelEn: (iosObj["size_en"] as? String) ?? "",
+                    releaseNotes: ((iosObj["release_notes"] as? String) ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+                )
+            } else {
+                self.pendingUpdate = nil
+            }
+        }
+    }
+
+    func openDownload(_ url: URL) {
+        let target = Self.isSafeURL(url) ? url : Self.websiteURL
+        UIApplication.shared.open(target)
+    }
+
+    func openWebsite() {
+        UIApplication.shared.open(Self.websiteURL)
+    }
+}
+
+struct JeffMandatoryUpdateOverlay: View {
+    @ObservedObject private var mgr = JeffAutoUpdateManager.shared
+    private var isFa: Bool { JeffL10n.isPersian }
+
+    var body: some View {
+        if let info = mgr.pendingUpdate {
+            ZStack {
+                Color.black.opacity(0.68).ignoresSafeArea()
+                VStack(alignment: .leading, spacing: 14) {
+                    HStack(spacing: 10) {
+                        Image(systemName: "arrow.down.app.fill")
+                            .font(.system(size: 24, weight: .semibold))
+                            .foregroundStyle(.primary)
+                        Text(JeffL10n.t("Mandatory Update Available", fa: "بروزرسانی اجباری Jeff"))
+                            .font(.headline.bold())
+                            .foregroundStyle(.primary)
+                    }
+                    let sz = isFa ? info.sizeLabelFa : info.sizeLabelEn
+                    Text(
+                        isFa
+                            ? "نسخه جدید (\(info.version)) منتشر شده است. برای ادامه استفاده ایمن از برنامه، لطفاً به آخرین نسخه بروزرسانی کنید." + (sz.isEmpty ? "" : "\nحجم فایل: \(sz)")
+                            : "Version \(info.version) is now available. Please update to continue using Jeff safely." + (sz.isEmpty ? "" : "\nSize: \(sz)")
+                    )
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
+                    if !info.releaseNotes.isEmpty {
+                        Text(info.releaseNotes)
+                            .font(.footnote)
+                            .foregroundStyle(.primary)
+                            .padding(10)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .background(Color.primary.opacity(0.06), in: RoundedRectangle(cornerRadius: 12))
+                    }
+                    Button {
+                        mgr.openDownload(info.downloadURL)
+                    } label: {
+                        Text(JeffL10n.t("Download Update (v\(info.version))", fa: "دانلود نسخه \(info.version)"))
+                            .font(.subheadline.bold())
+                            .frame(maxWidth: .infinity)
+                            .padding(.vertical, 12)
+                            .background(Color.primary, in: RoundedRectangle(cornerRadius: 12))
+                            .foregroundStyle(Color(UIColor.systemBackground))
+                    }
+                    .buttonStyle(.plain)
+
+                    HStack(spacing: 10) {
+                        Button {
+                            mgr.openWebsite()
+                        } label: {
+                            Text(JeffL10n.t("Open Website", fa: "دانلود از سایت"))
+                                .font(.footnote.weight(.semibold))
+                                .frame(maxWidth: .infinity)
+                                .padding(.vertical, 10)
+                                .background(Color.primary.opacity(0.08), in: RoundedRectangle(cornerRadius: 12))
+                                .foregroundStyle(.primary)
+                        }
+                        .buttonStyle(.plain)
+
+                        Button {
+                            mgr.checkForUpdate(force: true)
+                        } label: {
+                            Text(JeffL10n.t("Check Again", fa: "بررسی مجدد"))
+                                .font(.footnote.weight(.semibold))
+                                .frame(maxWidth: .infinity)
+                                .padding(.vertical, 10)
+                                .background(Color.primary.opacity(0.08), in: RoundedRectangle(cornerRadius: 12))
+                                .foregroundStyle(.primary)
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
+                .padding(22)
+                .background(Color(UIColor.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 22))
+                .overlay(RoundedRectangle(cornerRadius: 22).stroke(Color.primary.opacity(0.1), lineWidth: 1))
+                .padding(.horizontal, 24)
+            }
+            .environment(\.layoutDirection, isFa ? .rightToLeft : .leftToRight)
+        }
+    }
+}

@@ -51,7 +51,11 @@ struct JeffModelPopupOverlay: View {
     let entries: [ModelEntry]
     let onPick: (ModelEntry) -> Void
 
+    @ObservedObject private var auth = JeffLabAuthManager.shared
+    @State private var lockNotice: String? = nil
+
     var body: some View {
+        let isFa = JeffL10n.isPersian
         let sorted = entries.sorted { JeffModelMeta.rank(for: $0.model.id) < JeffModelMeta.rank(for: $1.model.id) }
         ZStack(alignment: .top) {
             Color.black.opacity(0.32)
@@ -85,39 +89,84 @@ struct JeffModelPopupOverlay: View {
                 .padding(.top, 10)
                 .padding(.bottom, 2)
 
+                if let lockNotice {
+                    HStack(spacing: 6) {
+                        Image(systemName: "lock.fill")
+                            .font(.system(size: 11, weight: .semibold))
+                            .foregroundStyle(.secondary)
+                        Text(lockNotice)
+                            .font(.system(size: 11.5, weight: .medium))
+                            .foregroundStyle(ChatColors.primaryText)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                    .padding(.horizontal, 10)
+                    .padding(.vertical, 7)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .background(Color.primary.opacity(0.07), in: RoundedRectangle(cornerRadius: 10))
+                    .padding(.horizontal, 10)
+                }
+
                 ForEach(sorted) { entry in
                     let mid = entry.model.id
-                    let active = currentModelId.lowercased() == mid.lowercased()
-                    let tint = JeffModelMeta.tint(for: mid)
+                    let locked = !auth.isPackAllowed(mid)
+                    let active = !locked && currentModelId.lowercased() == mid.lowercased()
+                    let reqPlan = locked ? auth.requiredPlanName(for: mid, isFa: isFa) : nil
                     let badge = JeffModelMeta.badge(for: mid)
+                    let sub = JeffModelMeta.subtitle(for: mid)
                     Button {
+                        if locked {
+                            if let reqPlan {
+                                lockNotice = isFa
+                                    ? "برای استفاده از این مدل، حساب خود را به پلن \(reqPlan) ارتقا دهید."
+                                    : "Upgrade to the \(reqPlan) plan to unlock this model."
+                            } else {
+                                lockNotice = isFa
+                                    ? "این مدل در پلن فعلی شما فعال نیست. برای دسترسی، پلن خود را ارتقا دهید."
+                                    : "This model is not included in your current plan. Upgrade to unlock."
+                            }
+                            return
+                        }
                         onPick(entry)
                         withAnimation(.spring(response: 0.24, dampingFraction: 0.88)) {
                             isPresented = false
                         }
                     } label: {
                         HStack(spacing: 11) {
-                            Image(systemName: JeffModelMeta.symbol(for: mid))
+                            Image(systemName: locked ? "lock.fill" : JeffModelMeta.symbol(for: mid))
                                 .font(.system(size: 14, weight: .semibold))
-                                .foregroundStyle(tint)
+                                .foregroundStyle(locked ? Color.secondary : ChatColors.primaryText)
                                 .frame(width: 34, height: 34)
-                                .background(tint.opacity(0.14), in: RoundedRectangle(cornerRadius: 10))
+                                .background(Color.primary.opacity(locked ? 0.05 : 0.09), in: RoundedRectangle(cornerRadius: 10))
 
                             VStack(alignment: .leading, spacing: 2) {
                                 HStack(spacing: 6) {
                                     Text(JeffModelMeta.displayName(for: mid, fallback: entry.model.displayName))
                                         .font(.system(size: 14, weight: .semibold))
-                                        .foregroundStyle(ChatColors.primaryText)
-                                    if !badge.isEmpty {
-                                        Text(badge)
-                                            .font(.system(size: 9.5, weight: .bold))
-                                            .foregroundStyle(tint)
+                                        .foregroundStyle(locked ? .secondary : ChatColors.primaryText)
+                                    if locked {
+                                        Text(JeffL10n.t("Locked", fa: "قفل"))
+                                            .font(.system(size: 9.5, weight: .semibold))
+                                            .foregroundStyle(.secondary)
                                             .padding(.horizontal, 6)
                                             .padding(.vertical, 2)
-                                            .background(tint.opacity(0.14), in: Capsule())
+                                            .background(Color.primary.opacity(0.08), in: Capsule())
+                                    } else if !badge.isEmpty {
+                                        Text(badge)
+                                            .font(.system(size: 9.5, weight: .medium))
+                                            .foregroundStyle(.secondary)
+                                            .padding(.horizontal, 6)
+                                            .padding(.vertical, 2)
+                                            .background(Color.primary.opacity(0.08), in: Capsule())
                                     }
                                 }
-                                let sub = JeffModelMeta.subtitle(for: mid)
+                                if locked {
+                                    Text(reqPlan.map {
+                                        isFa ? "با ارتقا به پلن \($0) قابل استفاده است" : "Requires \($0) plan"
+                                    } ?? (isFa ? "با ارتقای پلن قابل استفاده است" : "Requires plan upgrade"))
+                                        .font(.system(size: 11, weight: .medium))
+                                        .foregroundStyle(ChatColors.primaryText.opacity(0.75))
+                                        .lineLimit(1)
+                                }
                                 if !sub.isEmpty {
                                     Text(sub)
                                         .font(.system(size: 11.5))
@@ -129,19 +178,28 @@ struct JeffModelPopupOverlay: View {
                             if active {
                                 Image(systemName: "checkmark.circle.fill")
                                     .font(.system(size: 17))
-                                    .foregroundStyle(tint)
+                                    .foregroundStyle(ChatColors.primaryText)
+                            } else if locked {
+                                Image(systemName: "lock")
+                                    .font(.system(size: 13, weight: .medium))
+                                    .foregroundStyle(.secondary)
                             }
                         }
                         .padding(.horizontal, 10)
                         .padding(.vertical, 9)
                         .background(
-                            active ? tint.opacity(0.10) : Color.clear,
+                            active ? Color.primary.opacity(0.08) : Color.clear,
                             in: RoundedRectangle(cornerRadius: 12)
                         )
+                        .opacity(locked ? 0.72 : 1.0)
                         .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
                 }
+            }
+            .task {
+                await auth.fetchSubscriptionStatus()
+                _ = await auth.fetchPlansCatalog(lang: JeffI18n.langCode)
             }
             .padding(8)
             .frame(maxWidth: 340)
@@ -956,19 +1014,22 @@ struct JeffChargeAccountView: View {
 
     private func subscriptionUsageMetersCard(_ s: JeffActiveSubscription) -> some View {
         let pTitle = isFa ? (s.titleFa.isEmpty ? s.planKey : s.titleFa) : (s.titleEn.isEmpty ? s.planKey.capitalized : s.titleEn)
-        let stColor: Color = s.state == "normal" ? .green : (s.state == "light" ? .orange : .red)
-        let stText: String = s.state == "normal"
-            ? JeffL10n.t("Full speed", fa: "سرعت کامل")
-            : (s.state == "light" ? JeffL10n.t("Lightweight", fa: "حالت سبک موقت") : JeffL10n.t("Cap reached", fa: "سقف دوره تکمیل"))
+        let showWarningBadge = (s.state != "normal")
+        let stColor: Color = s.state == "light" ? .orange : .red
+        let stText: String = s.state == "light"
+            ? JeffL10n.t("Lightweight", fa: "حالت سبک موقت")
+            : JeffL10n.t("Cap reached", fa: "سقف دوره تکمیل")
 
         return VStack(alignment: .leading, spacing: 10) {
             HStack {
                 Text(pTitle).font(.subheadline.bold())
-                Text(stText)
-                    .font(.caption2.bold())
-                    .padding(.horizontal, 8).padding(.vertical, 3)
-                    .background(stColor.opacity(0.15), in: Capsule())
-                    .foregroundStyle(stColor)
+                if showWarningBadge {
+                    Text(stText)
+                        .font(.caption2.bold())
+                        .padding(.horizontal, 8).padding(.vertical, 3)
+                        .background(stColor.opacity(0.15), in: Capsule())
+                        .foregroundStyle(stColor)
+                }
                 Spacer()
             }
 
@@ -1130,7 +1191,7 @@ struct JeffChargeAccountView: View {
                 let usageRatio = min(1.0, max(0.0, Double(m.usedToman) / Double(totalM)))
                 let usagePct = Int((usageRatio * 100.0).rounded())
                 let reqPct = Int((min(1.0, max(0.0, Double(m.requests) / Double(totalR))) * 100.0).rounded())
-                let tint = JeffModelMeta.tint(for: m.displayName)
+                let tint = Color.primary.opacity(0.7)
                 VStack(alignment: .leading, spacing: 5) {
                     HStack {
                         Text(m.displayName)

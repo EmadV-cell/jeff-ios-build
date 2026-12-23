@@ -84,6 +84,7 @@ data class JeffAuthState(
     val user: JeffUserInfo? = null,
     val wallet: JeffWalletInfo? = null,
     val subscription: JeffActiveSubscription? = null,
+    val plansCatalog: List<JeffSubPlan> = emptyList(),
     val models: List<JeffRemoteModel> = emptyList(),
     val lastSyncedAt: Long = 0L,
     val lastError: String? = null,
@@ -1211,11 +1212,43 @@ object JeffLabAuthManager {
                         ),
                     )
                 }
+                _state.value = _state.value.copy(plansCatalog = out)
                 Result.success(out)
             }
         } catch (e: Throwable) {
             Result.failure(IllegalStateException(classifyThrowable(e).second))
         }
+    }
+
+    fun isPackAllowed(rawModelId: String): Boolean {
+        val pack = ir.jefflab.app.ui.jeff.JeffModelMeta.canonicalId(rawModelId).lowercase(Locale.ROOT)
+        val sub = _state.value.subscription
+        if (sub != null && sub.enrolled) {
+            val allowed = sub.allowedPacks.map { it.trim().lowercase(Locale.ROOT) }
+            return pack in allowed
+        }
+        if (_state.value.authenticated) return true
+        return pack == "jeff-4.0-lite"
+    }
+
+    fun requiredPlanName(rawModelId: String, isFa: Boolean): String? {
+        val pack = ir.jefflab.app.ui.jeff.JeffModelMeta.canonicalId(rawModelId).lowercase(Locale.ROOT)
+        for (plan in _state.value.plansCatalog) {
+            val hasPack = plan.allowedPacks.any { it.trim().lowercase(Locale.ROOT) == pack }
+            if (hasPack) {
+                val nm = if (isFa) plan.titleFa else plan.titleEn
+                return nm.trim().ifEmpty { plan.planKey.replaceFirstChar { it.uppercase(Locale.ROOT) } }
+            }
+        }
+        return null
+    }
+
+    fun highestAllowedPack(): String {
+        val sub = _state.value.subscription ?: return "jeff-4.0-lite"
+        if (!sub.enrolled) return "jeff-4.0-lite"
+        val order = listOf("jeff-4.0-ultra", "jeff-4.0-max", "jeff-4.0-thund", "jeff-4.0-lite")
+        val allowed = sub.allowedPacks.map { it.trim().lowercase(Locale.ROOT) }.toSet()
+        return order.firstOrNull { it in allowed } ?: "jeff-4.0-lite"
     }
 
     suspend fun fetchSubscriptionStatus(context: Context): Result<JeffActiveSubscription?> = withContext(Dispatchers.IO) {

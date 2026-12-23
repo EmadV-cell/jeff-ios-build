@@ -8063,8 +8063,10 @@ fun ChatScreen(
             currentModelId = ir.jefflab.app.ui.jeff.JeffModelMeta.canonicalId(activeEntryId ?: modelName),
             entries = config.modelEntries.filter { !it.isHidden },
             onSelect = { entry ->
-                viewModel.selectEntry(entry.id)
-                showModelPicker = false
+                if (ir.jefflab.app.jeff.JeffLabAuthManager.isPackAllowed(entry.model.id)) {
+                    viewModel.selectEntry(entry.id)
+                    showModelPicker = false
+                }
             },
             onDismiss = { showModelPicker = false },
         )

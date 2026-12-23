@@ -46,10 +46,17 @@ jobs:
         with:
           cache-read-only: false
 
-      - name: Verify prebuilt native libs & assets
+      - name: Verify & ensure bundled Linux sandbox assets
         run: |
+          set -euo pipefail
+          if [ ! -s src/android/app/src/main/assets/alpine-minirootfs.tar.gz ]; then
+            chmod +x scripts/prepare_android_sandbox.sh
+            ./scripts/prepare_android_sandbox.sh
+          fi
+          test -s src/android/app/src/main/assets/alpine-minirootfs.tar.gz
+          test -s src/android/app/src/main/assets/proot-aarch64
           ls -lh src/android/app/src/main/jniLibs/arm64-v8a/ || true
-          ls -lh src/android/app/src/main/assets/alpine-minirootfs.tar.gz || true
+          ls -lh src/android/app/src/main/assets/alpine-minirootfs.tar.gz src/android/app/src/main/assets/proot-aarch64
           chmod +x src/android/gradlew
 
       - name: Optional Release Keystore (from GitHub Secrets)
@@ -63,7 +70,7 @@ jobs:
             echo "[OK] Release keystore decoded into runner temp"
           else
             echo "enabled=false" >> "$GITHUB_OUTPUT"
-            echo "[INFO] No ANDROID_KEYSTORE_BASE64 secret set; using project signingConfig"
+            echo "::warning::No ANDROID_KEYSTORE_BASE64 secret set! APK will use fallback debug key — add permanent keystore secrets so future auto-updates install cleanly on top."
           fi
 
       - name: Build Hardened Release APK (R8 Minified + Resource Shrunk)

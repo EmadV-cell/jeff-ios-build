@@ -967,7 +967,7 @@ private fun JeffUsageAnalyticsSection(
                     val ratio = (m.usedToman.toFloat() / totalM.toFloat()).coerceIn(0f, 1f)
                     val usagePct = (ratio * 100f).toInt().coerceIn(0, 100)
                     val reqPct = ((m.requests.toFloat() / totalR.toFloat()) * 100f).toInt().coerceIn(0, 100)
-                    val barColor = JeffModelMeta.tint(m.displayName)
+                    val barColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.72f)
                     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                         Row(
                             modifier = Modifier.fillMaxWidth(),
@@ -1257,11 +1257,12 @@ private fun JeffSubscriptionUsageCard(
 ) {
     val context = LocalContext.current
     val pTitle = if (isFa) sub.titleFa.ifBlank { sub.planKey } else sub.titleEn.ifBlank { sub.planKey.replaceFirstChar { it.uppercase() } }
-    val stColor = when (sub.state) { "normal" -> Color(0xFF34D399); "light" -> Color(0xFFFBBF24); else -> Color(0xFFF87171) }
-    val stText = when (sub.state) {
-        "normal" -> if (isFa) "سرعت کامل" else "Full speed"
-        "light" -> if (isFa) "حالت سبک موقت" else "Lightweight mode"
-        else -> if (isFa) "سقف دوره تکمیل" else "Cap reached"
+    val showWarningBadge = sub.state != "normal"
+    val stColor = if (sub.state == "light") Color(0xFFFBBF24) else Color(0xFFF87171)
+    val stText = if (sub.state == "light") {
+        if (isFa) "حالت سبک موقت" else "Lightweight mode"
+    } else {
+        if (isFa) "سقف دوره تکمیل" else "Cap reached"
     }
 
     Card(
@@ -1272,8 +1273,10 @@ private fun JeffSubscriptionUsageCard(
         Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(pTitle, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleSmall)
-                Surface(shape = RoundedCornerShape(999.dp), color = stColor.copy(alpha = 0.16f)) {
-                    Text(stText, fontSize = 11.sp, fontWeight = FontWeight.Bold, color = stColor, modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp))
+                if (showWarningBadge) {
+                    Surface(shape = RoundedCornerShape(999.dp), color = stColor.copy(alpha = 0.16f)) {
+                        Text(stText, fontSize = 11.sp, fontWeight = FontWeight.Bold, color = stColor, modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp))
+                    }
                 }
                 Spacer(Modifier.weight(1f))
                 if (switching) CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)

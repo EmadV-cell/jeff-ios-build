@@ -1019,6 +1019,40 @@ final class JeffLabAuthManager: ObservableObject {
         }
     }
 
+    func isPackAllowed(_ rawModelId: String) -> Bool {
+        let pack = JeffModelMeta.canonicalId(for: rawModelId).lowercased()
+        if let sub = subscription, sub.enrolled {
+            let allowed = sub.allowedPacks.map { $0.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() }
+            return allowed.contains(pack)
+        }
+        if authenticated {
+            return true
+        }
+        return pack == "jeff-4.0-lite"
+    }
+
+    func requiredPlanName(for rawModelId: String, isFa: Bool) -> String? {
+        let pack = JeffModelMeta.canonicalId(for: rawModelId).lowercased()
+        for plan in plansCatalog {
+            let hasPack = plan.allowedPacks.contains {
+                $0.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() == pack
+            }
+            if hasPack {
+                let name = isFa ? plan.titleFa : plan.titleEn
+                let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
+                return trimmed.isEmpty ? plan.planKey.capitalized : trimmed
+            }
+        }
+        return nil
+    }
+
+    func highestAllowedPack() -> String {
+        guard let sub = subscription, sub.enrolled else { return "jeff-4.0-lite" }
+        let order = ["jeff-4.0-ultra", "jeff-4.0-max", "jeff-4.0-thund", "jeff-4.0-lite"]
+        let allowed = Set(sub.allowedPacks.map { $0.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() })
+        return order.first { allowed.contains($0) } ?? "jeff-4.0-lite"
+    }
+
     func fetchSubscriptionStatus() async -> Result<JeffActiveSubscription?, JeffAuthError> {
         let tok = sessionToken
         guard !tok.isEmpty else { return .success(nil) }
