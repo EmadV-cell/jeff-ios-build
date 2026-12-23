@@ -8,6 +8,7 @@
 
 import AVFoundation
 import Combine
+import CoreMedia
 import SwiftUI
 import UIKit
 
@@ -59,18 +60,20 @@ class GlobalAudioPlayer: ObservableObject {
     var isPiPActive: Bool { isLoaded }
 
     private var player: AVAudioPlayer?
+    private var avPlayer: AVPlayer?
+    private var avEndObserver: NSObjectProtocol?
     private var timer: Timer?
     private var seekWorkItem: DispatchWorkItem?
+    private var loadGeneration: UInt64 = 0
 
     /// Whether the given URL is the currently active audio file.
     func isActive(url: URL) -> Bool {
         activeFileURL == url
     }
 
-    /// Load and play a URL. If already playing this URL, just ensures playback. If a different URL, stops current and loads new.
+    /// Load and play a URL. Supports local files, remote http(s) URLs (downloaded locally first), and data:audio URIs.
     func play(url: URL) {
         if activeFileURL == url {
-            // Same file — restart from beginning if finished, otherwise resume
             if !isPlaying {
                 if duration > 0 && currentTime >= duration - 0.1 {
                     seek(to: 0)
@@ -79,37 +82,92 @@ class GlobalAudioPlayer: ObservableObject {
             }
             return
         }
-        // Stop any current playback
         stopInternal()
-        // Suspend silent audio so media gets full volume
+        loadGeneration &+= 1
+        let gen = loadGeneration
         let preCount = BackgroundKeepAliveManager.shared.silentAudioSuspendCount
         logger.info("[AudioPlayback] play: url=\(url.lastPathComponent) suspendSilentAudio → count will be \(preCount + 1)")
         BackgroundKeepAliveManager.shared.suspendSilentAudioForMedia()
-        // Load new file
-        let loadURL = url
+
+        let requestedURL = url
         Task.detached(priority: .userInitiated) {
-            guard let p = try? AVAudioPlayer(contentsOf: loadURL) else {
+            let localURL: URL?
+            let sch = requestedURL.scheme?.lowercased()
+            if sch == "http" || sch == "https" || sch == "data" {
+                localURL = await JeffMediaDiskCache.downloadAndCacheAudio(url: requestedURL, rawSource: requestedURL.absoluteString)
+            } else {
+                localURL = requestedURL
+            }
+            guard let resolvedLocal = localURL else {
                 await MainActor.run {
                     BackgroundKeepAliveManager.shared.resumeSilentAudioForMedia()
                 }
                 return
             }
-            p.prepareToPlay()
-            p.enableRate = true
-            let dur = p.duration
+
+            if let p = try? AVAudioPlayer(contentsOf: resolvedLocal) {
+                p.prepareToPlay()
+                p.enableRate = true
+                let dur = p.duration
+                await MainActor.run { [weak self] in
+                    guard let self, self.loadGeneration == gen else {
+                        BackgroundKeepAliveManager.shared.resumeSilentAudioForMedia()
+                        return
+                    }
+                    self.player = p
+                    self.avPlayer = nil
+                    self.activeFileURL = resolvedLocal
+                    self.fileName = resolvedLocal.deletingPathExtension().lastPathComponent
+                    self.duration = dur
+                    self.currentTime = 0
+                    self.isLoaded = true
+                    self.rate = 1.0
+                    _ = AudioSessionCoordinator.shared.beginAndWait(.mediaAttachment, timeout: 0.4)
+                    p.play()
+                    self.isPlaying = true
+                    self.startTimer()
+                }
+                return
+            }
+
+            // Fallback to AVPlayer for containers/codecs AVAudioPlayer rejects.
+            let asset = AVURLAsset(url: resolvedLocal)
+            var fallbackDur: TimeInterval = 0
+            if let cm = try? await asset.load(.duration) {
+                let s = CMTimeGetSeconds(cm)
+                if s.isFinite && s > 0 { fallbackDur = s }
+            }
             await MainActor.run { [weak self] in
-                guard let self else { return }
-                self.player = p
-                self.activeFileURL = loadURL
-                self.fileName = loadURL.deletingPathExtension().lastPathComponent
-                self.duration = dur
+                guard let self, self.loadGeneration == gen else {
+                    BackgroundKeepAliveManager.shared.resumeSilentAudioForMedia()
+                    return
+                }
+                let item = AVPlayerItem(url: resolvedLocal)
+                let avp = AVPlayer(playerItem: item)
+                self.player = nil
+                self.avPlayer = avp
+                self.activeFileURL = resolvedLocal
+                self.fileName = resolvedLocal.deletingPathExtension().lastPathComponent
+                self.duration = fallbackDur
                 self.currentTime = 0
                 self.isLoaded = true
                 self.rate = 1.0
-                // Start playing immediately. Declaring `.mediaAttachment` preempts
-                // reply TTS (mutually exclusive) and applies the playback profile.
-                AudioSessionCoordinator.shared.begin(.mediaAttachment)
-                p.play()
+                self.avEndObserver = NotificationCenter.default.addObserver(
+                    forName: .AVPlayerItemDidPlayToEndTime,
+                    object: item,
+                    queue: .main
+                ) { [weak self] _ in
+                    Task { @MainActor [weak self] in
+                        guard let self else { return }
+                        self.isPlaying = false
+                        self.currentTime = 0
+                        self.avPlayer?.seek(to: .zero)
+                        self.timer?.invalidate()
+                        AudioSessionCoordinator.shared.end(.mediaAttachment)
+                    }
+                }
+                _ = AudioSessionCoordinator.shared.beginAndWait(.mediaAttachment, timeout: 0.4)
+                avp.play()
                 self.isPlaying = true
                 self.startTimer()
             }
@@ -117,33 +175,52 @@ class GlobalAudioPlayer: ObservableObject {
     }
 
     func togglePlayPause() {
-        guard let p = player else { return }
-        if p.isPlaying {
-            p.pause()
-            isPlaying = false
-            timer?.invalidate()
-        } else {
-            AudioSessionCoordinator.shared.begin(.mediaAttachment)
-            p.play()
-            p.rate = rate
-            isPlaying = true
-            startTimer()
+        if let p = player {
+            if p.isPlaying {
+                p.pause()
+                isPlaying = false
+                timer?.invalidate()
+            } else {
+                _ = AudioSessionCoordinator.shared.beginAndWait(.mediaAttachment, timeout: 0.4)
+                p.play()
+                p.rate = rate
+                isPlaying = true
+                startTimer()
+            }
+        } else if let avp = avPlayer {
+            if isPlaying {
+                avp.pause()
+                isPlaying = false
+                timer?.invalidate()
+            } else {
+                _ = AudioSessionCoordinator.shared.beginAndWait(.mediaAttachment, timeout: 0.4)
+                avp.play()
+                avp.rate = rate
+                isPlaying = true
+                startTimer()
+            }
         }
     }
 
     func seek(to time: TimeInterval) {
-        player?.currentTime = time
+        if let p = player {
+            p.currentTime = time
+        } else if let avp = avPlayer {
+            avp.seek(to: CMTime(seconds: time, preferredTimescale: 600))
+        }
         currentTime = time
     }
 
-    /// Debounced seek — updates the displayed time immediately but delays the actual
-    /// AVAudioPlayer seek by 100 ms, coalescing rapid slider/drag movements.
     func debouncedSeek(to time: TimeInterval) {
         currentTime = time
         seekWorkItem?.cancel()
         let item = DispatchWorkItem { [weak self] in
             guard let self else { return }
-            self.player?.currentTime = time
+            if let p = self.player {
+                p.currentTime = time
+            } else if let avp = self.avPlayer {
+                avp.seek(to: CMTime(seconds: time, preferredTimescale: 600))
+            }
         }
         seekWorkItem = item
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.1, execute: item)
@@ -153,6 +230,8 @@ class GlobalAudioPlayer: ObservableObject {
         rate = r
         if let p = player, p.isPlaying {
             p.rate = r
+        } else if let avp = avPlayer, isPlaying {
+            avp.rate = r
         }
     }
 
@@ -161,17 +240,9 @@ class GlobalAudioPlayer: ObservableObject {
         seek(to: newTime)
     }
 
-    /// Deprecated: capsule visibility is now derived from `isLoaded`. Kept as a
-    /// no-op so existing callers that minimize the full preview into PiP keep
-    /// compiling — minimization now happens by simply dismissing the sheet.
     func activatePiP() {}
-
-    /// Deprecated: capsule visibility is now derived from `isLoaded`. Use
-    /// `stop()` to fully hide the capsule.
     func deactivatePiP() {}
 
-    /// Stop all playback and reset state. This is the only way to hide the
-    /// PiP capsule (driven by `isLoaded` flipping to false in `stopInternal`).
     func stop() {
         stopInternal()
         showFullPreview = false
@@ -179,20 +250,24 @@ class GlobalAudioPlayer: ObservableObject {
 
     private func stopInternal() {
         let wasLoaded = isLoaded
+        loadGeneration &+= 1
         timer?.invalidate()
         timer = nil
+        if let obs = avEndObserver {
+            NotificationCenter.default.removeObserver(obs)
+            avEndObserver = nil
+        }
         player?.stop()
         player = nil
+        avPlayer?.pause()
+        avPlayer = nil
         activeFileURL = nil
         fileName = ""
         isPlaying = false
         currentTime = 0
         duration = 0
         isLoaded = false
-        // End the media-attachment intent — coordinator re-applies the next intent
-        // or deactivates. Note: TTS is NOT auto-resumed (per plan scenario 1).
         AudioSessionCoordinator.shared.end(.mediaAttachment)
-        // Resume silent audio keep-alive if we had suspended it
         if wasLoaded {
             let preCount = BackgroundKeepAliveManager.shared.silentAudioSuspendCount
             logger.info("[AudioPlayback] stopInternal: resumeSilentAudio → count will be \(max(0, preCount - 1))")
@@ -203,14 +278,26 @@ class GlobalAudioPlayer: ObservableObject {
     private func startTimer() {
         timer?.invalidate()
         timer = Timer.scheduledTimer(withTimeInterval: 0.1, repeats: true) { [weak self] _ in
-            guard let self, let p = self.player else { return }
+            guard let self else { return }
             DispatchQueue.main.async {
-                self.currentTime = p.currentTime
-                if !p.isPlaying {
-                    self.isPlaying = false
-                    self.timer?.invalidate()
-                    // Natural end → release the media-attachment intent.
-                    AudioSessionCoordinator.shared.end(.mediaAttachment)
+                if let p = self.player {
+                    self.currentTime = p.currentTime
+                    if !p.isPlaying {
+                        self.isPlaying = false
+                        self.timer?.invalidate()
+                        AudioSessionCoordinator.shared.end(.mediaAttachment)
+                    }
+                } else if let avp = self.avPlayer {
+                    let sec = CMTimeGetSeconds(avp.currentTime())
+                    if sec.isFinite && sec >= 0 {
+                        self.currentTime = sec
+                    }
+                    if let itemDur = avp.currentItem?.duration {
+                        let d = CMTimeGetSeconds(itemDur)
+                        if d.isFinite && d > 0 && self.duration <= 0 {
+                            self.duration = d
+                        }
+                    }
                 }
             }
         }

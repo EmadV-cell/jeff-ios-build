@@ -2832,21 +2832,14 @@ fun ChatScreen(
     // T-pwa-2: long-press on an HTML attachment chip opens the
     // "Add to Home Screen" sheet for that attachment.
     var webAppSheetTarget by remember { mutableStateOf<InputAttachment?>(null) }
+    val linkCoroutineScope = rememberCoroutineScope()
     val urlClickHandler = remember<(String) -> Unit>(viewModel) {
         { url ->
-            // Pass the current session id so `jeff://attachments/...` resolves
-            // against this chat's session directory rather than whichever
-            // session booted its PRoot shell most recently (which is what
-            // the global bindMounts map would answer).
             when (val action = ChatLinkResolver.resolve(url, viewModel.currentSessionId, context)) {
                 is ChatLinkAction.DeepLink -> ChatLinkResolver.dispatchDeepLink(context, url)
                 is ChatLinkAction.SandboxFile -> {
                     when {
                         action.item.isImageFile -> {
-                            // Single image — caption = filename. Sibling
-                            // collection from markdown context is not
-                            // plumbed here (iOS does cross-session
-                            // assistant images via fingerprint).
                             previewImageGallery = listOf(
                                 ir.jefflab.app.ui.components.ImageGalleryItem(
                                     model = action.item.file,
@@ -2855,26 +2848,12 @@ fun ChatScreen(
                             ) to 0
                         }
                         action.item.isVideoFile -> previewVideoFile = action.item.file
-                        // T146: HTML files take the immersive web-preview path
-                        // (iOS-style 90% bottom sheet + fullscreen toggle)
-                        // instead of FilePreviewScreen's plain fullscreen
-                        // Scaffold. snake_game.html and similar generated
-                        // pages need browser controls to feel right.
                         action.item.isHtmlFile -> openHtmlPreview(action.item.file, action.item.name)
-                        // T279: route through the NavHost FILE_PREVIEW destination
-                        // (same path as user-bubble attachments and "Browse Chat Files")
-                        // so FilePreviewScreen inherits the Activity's edge-to-edge
-                        // window setup. The previous in-place Dialog wrapper had
-                        // its own Window without enableEdgeToEdge, painting the
-                        // platform default scrim on the status / nav bars.
                         else -> onPreviewAttachment(action.item)
                     }
                 }
                 is ChatLinkAction.SandboxFolder -> onBrowseChatFolder(action.linuxPath)
                 is ChatLinkAction.ExternalApp ->
-                    // [T-android-user-initiated-scheme-dispatch] The user
-                    // tapped this link in a chat message — dispatch whatever
-                    // scheme it carries.
                     ir.jefflab.app.ui.browser.BrowserExternalSchemeHandler
                         .handle(
                             context,
@@ -2882,7 +2861,30 @@ fun ChatScreen(
                             ir.jefflab.app.ui.browser.BrowserExternalSchemeHandler
                                 .Origin.USER_INITIATED,
                         )
-                is ChatLinkAction.Web -> previewUrl = action.url
+                is ChatLinkAction.Web -> {
+                    if (ir.jefflab.app.ui.jeff.JeffMediaDiskCache.isAudio(action.url)) {
+                        linkCoroutineScope.launch {
+                            val localFile = ir.jefflab.app.ui.jeff.JeffMediaDiskCache.downloadAndCacheAudio(context, action.url)
+                            if (localFile != null) {
+                                val authority = context.packageName + ".fileprovider"
+                                val contentUri = runCatching {
+                                    androidx.core.content.FileProvider.getUriForFile(context, authority, localFile)
+                                }.getOrDefault(Uri.fromFile(localFile))
+                                val openIntent = Intent(Intent.ACTION_VIEW).apply {
+                                    setDataAndType(contentUri, "audio/*")
+                                    addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                                }
+                                runCatching { context.startActivity(Intent.createChooser(openIntent, localFile.name).apply { addFlags(Intent.FLAG_ACTIVITY_NEW_TASK) }) }
+                                    .onFailure { previewUrl = action.url }
+                            } else {
+                                previewUrl = action.url
+                            }
+                        }
+                    } else {
+                        previewUrl = action.url
+                    }
+                }
             }
         }
     }
@@ -7149,6 +7151,18 @@ fun ChatScreen(
                             .padding(horizontal = 12.dp, vertical = 10.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
+                        LaunchedEffect(Unit) {
+                            ir.jefflab.app.jeff.JeffModeManager.init(context)
+                            ir.jefflab.app.ui.chat.voice.VoiceModePrefs.isVoiceActive = false
+                        }
+                        val jeffMode by ir.jefflab.app.jeff.JeffModeManager.mode.collectAsState()
+                        val isDoMode = jeffMode == ir.jefflab.app.jeff.JeffChatMode.DO
+                        LaunchedEffect(isDoMode) {
+                            if (!isDoMode && viewModel.showSlashMenu.value) {
+                                viewModel.setInputText(viewModel.dismissSlashMenu(inputText))
+                            }
+                        }
+
                         // Left: + button (iOS: 34×34 circle, secondary bg)
                         Box {
                             InputCircleButton(
@@ -7209,30 +7223,35 @@ fun ChatScreen(
                             }
                         }
 
-                        Spacer(modifier = Modifier.width(8.dp))
+                        if (isDoMode) {
+                            Spacer(modifier = Modifier.width(8.dp))
 
-                        // Left: "/" slash command button (iOS: italic /, bold)
-                        InputCircleButton(onClick = {
-                            if (viewModel.showSlashMenu.value) {
-                                viewModel.setInputText(viewModel.dismissSlashMenu(inputText))
-                            } else {
-                                viewModel.setInputText(viewModel.showSlashMenuOverInput(inputText))
+                            // Left: "/" slash command button (shown only in Do mode)
+                            InputCircleButton(onClick = {
+                                if (viewModel.showSlashMenu.value) {
+                                    viewModel.setInputText(viewModel.dismissSlashMenu(inputText))
+                                } else {
+                                    viewModel.setInputText(viewModel.showSlashMenuOverInput(inputText))
+                                }
+                            }) {
+                                Text(
+                                    "/",
+                                    fontSize = 20.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    fontStyle = FontStyle.Italic,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
                             }
-                        }) {
-                            Text(
-                                "/",
-                                fontSize = 20.sp,
-                                fontWeight = FontWeight.Bold,
-                                fontStyle = FontStyle.Italic,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
+                        }
+
+                        val editingId by viewModel.editingMessageId.collectAsState()
+                        if (editingId == null) {
+                            Spacer(modifier = Modifier.width(8.dp))
+                            ir.jefflab.app.jeff.JeffModeTogglePill()
                         }
 
                         // T187: Exit Edit Mode pill, only while editingMessageId
-                        // is non-null. Tap clears the edit flag + composer text
-                        // without truncating history. iOS parity:
-                        // AIChatView.swift L1586 editExitButton.
-                        val editingId by viewModel.editingMessageId.collectAsState()
+                        // is non-null.
                         if (editingId != null) {
                             Spacer(modifier = Modifier.width(8.dp))
                             Surface(
@@ -7254,109 +7273,8 @@ fun ChatScreen(
 
                         Spacer(modifier = Modifier.weight(1f))
 
-                        // Right: Mic button — only renders when a speech engine
-                        // is actually available on this device (handles the
-                        // AOSP / HarmonyOS / GMS-free case).
-                        val sttAvailable by ir.jefflab.app.speech.SpeechRecognitionManager
-                            .isAvailable.collectAsState()
                         val sttState by ir.jefflab.app.speech.SpeechRecognitionManager
                             .state.collectAsState()
-                        val sttLocale by ir.jefflab.app.speech.SpeechRecognitionManager
-                            .locale.collectAsState()
-                        var showLangSheet by remember { mutableStateOf(false) }
-                        // While recording, a tappable 2-letter language pill
-                        // appears to the left of the mic button. Outside a
-                        // session the mic button's own badge stays hidden and
-                        // the pill is not rendered — matches iOS.
-                        if (sttAvailable && !ir.jefflab.app.ui.chat.voice.VoiceModePrefs.isVoiceActive &&
-                            (sttState == ir.jefflab.app.speech.RecognitionState.RECORDING ||
-                                sttState == ir.jefflab.app.speech.RecognitionState.STARTING)
-                        ) {
-                            Box(
-                                modifier = Modifier
-                                    .size(38.dp)
-                                    .background(ChatColors.inputIconBg, CircleShape)
-                                    .border(0.5.dp, ChatColors.inputIconBorder, CircleShape)
-                                    .clip(CircleShape)
-                                    .clickable { showLangSheet = true },
-                                contentAlignment = Alignment.Center,
-                            ) {
-                                Text(
-                                    text = sttLocale.language.uppercase().take(2),
-                                    fontSize = 12.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    color = ChatColors.primaryText,
-                                )
-                            }
-                            Spacer(modifier = Modifier.width(6.dp))
-                        }
-                        if (showLangSheet) {
-                            SpeechLanguagePickerSheet(onDismiss = { showLangSheet = false })
-                        }
-                        // Extracted so the app-icon "voice chat" quick action
-                        // (DeepLinkCoordinator.ChatAction.START_VOICE) can
-                        // fire the same flow on first compose without
-                        // duplicating the 3-stage permission dance.
-                        val triggerVoiceInput: () -> Unit = lambda@{
-                            // [T-android-voice-panel] The mic button now toggles
-                            // the INLINE VOICE PANEL (mirrors iOS MicButton →
-                            // voiceInputActive). Capture start/stop lives inside
-                            // the panel; this button only enters/exits the mode.
-                            if (ir.jefflab.app.ui.chat.voice.VoiceModePrefs.isVoiceActive) {
-                                // Exit voice → keyboard. Keep the transcript: the
-                                // composer mirrors it (iOS keyboard-text-carry).
-                                if (ir.jefflab.app.speech.SpeechRecognitionManager.state.value !=
-                                    ir.jefflab.app.speech.RecognitionState.IDLE
-                                ) {
-                                    ir.jefflab.app.speech.SpeechRecognitionManager.stopRecording()
-                                }
-                                ir.jefflab.app.ui.chat.voice.VoiceModePrefs.isVoiceActive = false
-                                ComposerInputModePrefs.save(context, voice = false)
-                                voiceUsedSinceClear = false
-                            } else {
-                                // [T-android-voice-entry-always-available]
-                                // Entering voice mode is an explicit retry — give
-                                // every engine a fresh start so a past transient
-                                // failure (mic was busy, permission since granted,
-                                // provider since configured) doesn't keep the
-                                // feature dead for the rest of the process.
-                                ir.jefflab.app.speech.SpeechRecognitionManager
-                                    .clearDegradationAndRefresh()
-                                voiceUsedSinceClear = true
-                                ir.jefflab.app.ui.chat.voice.VoiceModePrefs.enteredFromText = true
-                                ir.jefflab.app.ui.chat.voice.VoiceModePrefs.isVoiceActive = true
-                            }
-                        }
-
-                        // App-icon quick action: when the user launched via
-                        // `jeff://action/voice_chat`, auto-fire the mic on
-                        // first compose. Consumed exactly once so re-entering
-                        // the chat later does NOT re-trigger.
-                        //
-                        // [T-android-voice-entry-always-available] Gated on the
-                        // STRUCTURAL check, not the sttAvailable runtime probe.
-                        // The probe is false on ROMs without a system speech
-                        // service (ColorOS et al.), which made this shortcut a
-                        // silent no-op there — while the mic button itself had
-                        // already moved to hasMicrophoneHardware. Entering the
-                        // panel without a live engine is fine: the panel owns
-                        // the "no engine → here's how to configure one" story.
-                        LaunchedEffect(Unit) {
-                            if (!ir.jefflab.app.speech.SpeechRecognitionManager
-                                    .hasMicrophoneHardware
-                            ) {
-                                return@LaunchedEffect
-                            }
-                            val pending = ir.jefflab.app.deeplink.DeepLinkCoordinator
-                                .pendingChatAction.value
-                            if (pending == ir.jefflab.app.deeplink.DeepLinkCoordinator
-                                    .ChatAction.START_VOICE
-                            ) {
-                                ir.jefflab.app.deeplink.DeepLinkCoordinator
-                                    .consumePendingChatAction()
-                                triggerVoiceInput()
-                            }
-                        }
 
                         // [T-android-remove-auto-enter-voice] Auto-enter-voice on
                         // cold launch / new chat removed (was ec95451a). The
@@ -7654,23 +7572,7 @@ fun ChatScreen(
                         // RECOVERABLE states, explained inside the panel with a
                         // link to the relevant settings rather than by silently
                         // removing the control.
-                        if (editingId == null) {
-                            ir.jefflab.app.jeff.JeffModeTogglePill()
-                            Spacer(modifier = Modifier.width(6.dp))
-                        }
-                        if (ir.jefflab.app.speech.SpeechRecognitionManager.hasMicrophoneHardware) {
-                            MicButton(
-                                isRecording = !ir.jefflab.app.ui.chat.voice.VoiceModePrefs.isVoiceActive &&
-                                    (sttState == ir.jefflab.app.speech.RecognitionState.RECORDING ||
-                                        sttState == ir.jefflab.app.speech.RecognitionState.STARTING),
-                                localeBadge = null,
-                                onClick = { triggerVoiceInput() },
-                                onLongClick = { showLangSheet = true },
-                                isVoiceActive = ir.jefflab.app.ui.chat.voice.VoiceModePrefs.isVoiceActive,
-                            )
-                        }
-
-                        Spacer(modifier = Modifier.width(8.dp))
+                        // Mic button and Do/Chat pill removed from right side (Do/Chat moved left, mic removed).
 
                         // Right: 3-state Send / Enqueue / Stop button (mirrors iOS sendButton).
                         //   • streaming + hasText  → SEND (routes through viewModel.sendMessage,

@@ -554,19 +554,62 @@ internal fun localizeJeffSubPhrase(context: Context, raw: String?): String {
 object JeffMediaDiskCache {
     private val audioExts = setOf("mp3", "wav", "m4a", "aac", "ogg", "flac", "opus", "caf")
     private val videoExts = setOf("mp4", "mov", "m4v", "avi", "mkv", "webm")
+    private val queryExtRegex = Regex("(?:^|[?&])(?:format|ext|type)=([a-z0-9]{2,6})(?:&|$)", RegexOption.IGNORE_CASE)
+
+    fun mimeToAudioExt(mime: String?): String? {
+        val m = mime?.substringBefore(';')?.trim()?.lowercase(Locale.ROOT) ?: return null
+        return when {
+            "mpeg" in m || "mp3" in m -> "mp3"
+            "wav" in m || "wave" in m -> "wav"
+            "mp4" in m || "m4a" in m -> "m4a"
+            "aac" in m -> "aac"
+            "opus" in m -> "opus"
+            "ogg" in m -> "ogg"
+            "flac" in m -> "flac"
+            "caf" in m -> "caf"
+            "webm" in m -> "webm"
+            else -> null
+        }
+    }
 
     fun cleanExtension(raw: String): String {
+        val low = raw.trim().lowercase(Locale.ROOT)
+        if (low.startsWith("data:audio/")) {
+            val mime = low.removePrefix("data:").substringBefore(';').substringBefore(',')
+            return mimeToAudioExt(mime) ?: "mp3"
+        }
         val clean = raw.substringBefore('?').substringBefore('#')
         val lastSeg = clean.substringAfterLast('/')
         val decoded = runCatching { java.net.URLDecoder.decode(lastSeg, "UTF-8") }.getOrDefault(lastSeg)
-        return decoded.substringAfterLast('.', "").lowercase(Locale.ROOT)
+        val pathExt = decoded.substringAfterLast('.', "").lowercase(Locale.ROOT)
+        if (pathExt.isNotBlank() && pathExt.length <= 6) return pathExt
+        val qMatch = queryExtRegex.find(raw.substringBefore('#'))
+        return qMatch?.groupValues?.getOrNull(1)?.lowercase(Locale.ROOT) ?: ""
     }
 
-    fun isAudio(raw: String): Boolean = cleanExtension(raw) in audioExts
+    fun isAudio(raw: String): Boolean {
+        val trimmed = raw.trim()
+        if (trimmed.startsWith("data:audio/", ignoreCase = true)) return true
+        return cleanExtension(trimmed) in audioExts
+    }
+
     fun isVideo(raw: String): Boolean = cleanExtension(raw) in videoExts
 
+    fun isAudioCandidate(alt: String, url: String): Boolean {
+        if (isAudio(url)) return true
+        val lowUrl = url.trim().lowercase(Locale.ROOT)
+        val ext = cleanExtension(url)
+        if (ext in videoExts || ext in setOf("png", "jpg", "jpeg", "gif", "webp", "bmp", "svg")) return false
+        val lowAlt = alt.trim().lowercase(Locale.ROOT)
+        val hasAudioAlt = lowAlt in setOf("audio", "voice", "tts", "ویس", "صوت", "صدا", "فایل صوتی", "پیام صوتی", "پخش / دانلود صوت", "play / download audio")
+        val hasAudioPath = "/v1/audio/" in lowUrl || "/tts" in lowUrl
+        val isFetchable = lowUrl.startsWith("http://") || lowUrl.startsWith("https://") ||
+            lowUrl.startsWith("jeff://") || lowUrl.startsWith("file://") || lowUrl.startsWith("/")
+        return isFetchable && (hasAudioAlt || hasAudioPath)
+    }
+
     private fun stableKey(raw: String): String {
-        val base = raw.substringBefore('?').substringBefore('#')
+        val base = if (raw.startsWith("data:", ignoreCase = true)) raw else raw.substringBefore('?').substringBefore('#')
         var h1 = -3750763034362895579L // 0xcbf29ce484222325
         var h2 = -8925501342670791452L
         for (b in base.toByteArray(Charsets.UTF_8)) {
@@ -584,8 +627,17 @@ object JeffMediaDiskCache {
     }
 
     fun cachedFile(context: Context, rawUrl: String): java.io.File? {
-        val f = fileFor(context, rawUrl)
-        return if (f.exists() && f.length() > 0L) f else null
+        val direct = fileFor(context, rawUrl)
+        if (direct.exists() && direct.length() > 0L && !looksLikeTextError(direct)) return direct
+        if (cleanExtension(rawUrl).isBlank()) {
+            val dir = java.io.File(context.filesDir, "jeff_media_cache")
+            val key = stableKey(rawUrl)
+            for (ext in audioExts + videoExts) {
+                val cand = java.io.File(dir, "$key.$ext")
+                if (cand.exists() && cand.length() > 0L && !looksLikeTextError(cand)) return cand
+            }
+        }
+        return null
     }
 
     fun looksLikeImage(file: java.io.File): Boolean {
@@ -605,6 +657,71 @@ object JeffMediaDiskCache {
         return false
     }
 
+    private fun looksLikeTextError(file: java.io.File): Boolean {
+        if (!file.exists() || file.length() == 0L) return true
+        val buf = ByteArray(64)
+        val n = runCatching { file.inputStream().use { it.read(buf) } }.getOrDefault(0)
+        if (n <= 0) return true
+        val head = String(buf, 0, n, Charsets.UTF_8).trimStart().lowercase(Locale.ROOT)
+        return head.startsWith("<!doctype") || head.startsWith("<html") || head.startsWith("<?xml") ||
+            (head.startsWith("{") && ("\"error\"" in head || "\"detail\"" in head || "\"message\"" in head))
+    }
+
+    private fun detectAudioExtension(head: ByteArray, n: Int, contentType: String?): String? {
+        if (n >= 4) {
+            val b0 = head[0].toInt() and 0xFF
+            val b1 = head[1].toInt() and 0xFF
+            val b2 = head[2].toInt() and 0xFF
+            val b3 = head[3].toInt() and 0xFF
+            if (b0 == 0x49 && b1 == 0x44 && b2 == 0x33) return "mp3" // ID3
+            if (b0 == 0xFF && (b1 and 0xE0) == 0xE0) return "mp3" // MPEG frame sync
+            if (b0 == 0x52 && b1 == 0x49 && b2 == 0x46 && b3 == 0x46 && n >= 12 &&
+                head[8] == 'W'.code.toByte() && head[9] == 'A'.code.toByte() &&
+                head[10] == 'V'.code.toByte() && head[11] == 'E'.code.toByte()
+            ) return "wav"
+            if (b0 == 0x4F && b1 == 0x67 && b2 == 0x67 && b3 == 0x53) return "ogg" // OggS
+            if (b0 == 0x66 && b1 == 0x4C && b2 == 0x61 && b3 == 0x43) return "flac" // fLaC
+            if (b0 == 0x63 && b1 == 0x61 && b2 == 0x66 && b3 == 0x66) return "caf" // caff
+            if (n >= 8 && head[4] == 'f'.code.toByte() && head[5] == 't'.code.toByte() &&
+                head[6] == 'y'.code.toByte() && head[7] == 'p'.code.toByte()
+            ) return "m4a"
+        }
+        return mimeToAudioExt(contentType)
+    }
+
+    private fun moveTmpToDst(tmp: java.io.File, dst: java.io.File): Boolean {
+        if (dst.exists()) runCatching { dst.delete() }
+        if (tmp.renameTo(dst)) return true
+        return runCatching {
+            tmp.copyTo(dst, overwrite = true)
+            tmp.delete()
+            dst.exists() && dst.length() > 0L
+        }.getOrDefault(false)
+    }
+
+    private fun openConnectionFollowingRedirects(startUrl: String): java.net.HttpURLConnection? {
+        var currentUrl = startUrl
+        repeat(5) {
+            val conn = (java.net.URL(currentUrl).openConnection() as java.net.HttpURLConnection).apply {
+                connectTimeout = 20_000
+                readTimeout = 60_000
+                setRequestProperty("User-Agent", "JeffApp/4.0")
+                setRequestProperty("Accept", "*/*")
+                instanceFollowRedirects = false
+            }
+            val code = conn.responseCode
+            if (code in 301..308) {
+                val loc = conn.getHeaderField("Location")
+                conn.disconnect()
+                if (loc.isNullOrBlank()) return null
+                currentUrl = java.net.URL(java.net.URL(currentUrl), loc).toString()
+            } else {
+                return conn
+            }
+        }
+        return null
+    }
+
     suspend fun downloadAndCache(context: Context, rawUrl: String): java.io.File? =
         kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
             cachedFile(context, rawUrl)?.let { return@withContext it }
@@ -612,20 +729,73 @@ object JeffMediaDiskCache {
             val tmp = java.io.File(dst.parentFile, "${dst.name}.tmp")
             repeat(2) { attempt ->
                 runCatching {
-                    val conn = (java.net.URL(rawUrl).openConnection() as java.net.HttpURLConnection).apply {
-                        connectTimeout = 20_000
-                        readTimeout = 60_000
-                        setRequestProperty("User-Agent", "JeffApp/4.0")
-                        instanceFollowRedirects = true
-                    }
+                    val conn = openConnectionFollowingRedirects(rawUrl) ?: return@runCatching
                     try {
                         if (conn.responseCode in 200..299) {
                             conn.inputStream.use { input ->
                                 tmp.outputStream().use { out -> input.copyTo(out) }
                             }
-                            if (tmp.length() > 0L) {
-                                tmp.renameTo(dst)
+                            if (tmp.length() > 0L && moveTmpToDst(tmp, dst)) {
                                 return@withContext dst
+                            }
+                        }
+                    } finally {
+                        conn.disconnect()
+                    }
+                }
+                runCatching { if (tmp.exists()) tmp.delete() }
+                if (attempt == 0) kotlinx.coroutines.delay(700L)
+            }
+            null
+        }
+
+    suspend fun downloadAndCacheAudio(context: Context, rawUrl: String): java.io.File? =
+        kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+            val trimmed = rawUrl.trim()
+            if (trimmed.isBlank()) return@withContext null
+            cachedFile(context, trimmed)?.let { return@withContext it }
+
+            val dir = java.io.File(context.filesDir, "jeff_media_cache").apply { mkdirs() }
+            val key = stableKey(trimmed)
+
+            if (trimmed.startsWith("data:audio/", ignoreCase = true)) {
+                val comma = trimmed.indexOf(',')
+                if (comma <= 0) return@withContext null
+                val header = trimmed.substring(5, comma)
+                val mime = header.substringBefore(';').trim()
+                val payload = trimmed.substring(comma + 1)
+                val bytes = runCatching {
+                    android.util.Base64.decode(payload, android.util.Base64.DEFAULT)
+                }.getOrNull() ?: return@withContext null
+                if (bytes.isEmpty()) return@withContext null
+                val ext = detectAudioExtension(bytes, minOf(bytes.size, 16), mime) ?: mimeToAudioExt(mime) ?: "mp3"
+                val dst = java.io.File(dir, "$key.$ext")
+                val tmp = java.io.File(dir, "$key.$ext.tmp")
+                return@withContext runCatching {
+                    tmp.writeBytes(bytes)
+                    if (moveTmpToDst(tmp, dst)) dst else null
+                }.getOrNull()
+            }
+
+            val tmp = java.io.File(dir, "$key.audio.tmp")
+            repeat(2) { attempt ->
+                runCatching {
+                    val conn = openConnectionFollowingRedirects(trimmed) ?: return@runCatching
+                    try {
+                        if (conn.responseCode in 200..299) {
+                            val ct = conn.contentType
+                            conn.inputStream.use { input ->
+                                tmp.outputStream().use { out -> input.copyTo(out) }
+                            }
+                            if (tmp.length() > 0L && !looksLikeTextError(tmp)) {
+                                val head = ByteArray(16)
+                                val n = runCatching { tmp.inputStream().use { it.read(head) } }.getOrDefault(0)
+                                val urlExt = cleanExtension(trimmed).takeIf { it in audioExts }
+                                val finalExt = urlExt ?: detectAudioExtension(head, n, ct) ?: "mp3"
+                                val dst = java.io.File(dir, "$key.$finalExt")
+                                if (moveTmpToDst(tmp, dst)) {
+                                    return@withContext dst
+                                }
                             }
                         }
                     } finally {

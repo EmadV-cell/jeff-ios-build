@@ -82,10 +82,69 @@ object MarkdownParser {
      * literal or percent-encoded) still get their real extension. Handles both
      * unencoded names (e.g. `foo#China.mp4`) and encoded ones (`foo%23China.mp4`).
      */
+    private val htmlAudioRegex = Regex(
+        """<audio\b[^>]*>.*?<source\b[^>]*\bsrc\s*=\s*["']([^"']+)["'][^>]*>.*?</audio>|<audio\b[^>]*\bsrc\s*=\s*["']([^"']+)["'][^>]*(?:/>|>.*?</audio>)""",
+        setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL),
+    )
+    private val mdAudioLinkRegex = Regex("""(?<!!)\[([^\]\n]+)\]\(([^)\s]+)\)""")
+    private val bareAudioUrlRegex = Regex(
+        """(?<![(\["'=])(https?://[^\s<>"'\)\]]+\.(?:mp3|wav|m4a|aac|ogg|opus|flac|caf)(?:\?[^\s<>"'\)\]]*)?)""",
+        RegexOption.IGNORE_CASE,
+    )
+
+    private fun preprocessAudioMarkdown(markdown: String): String {
+        if (!markdown.contains("<audio", ignoreCase = true) &&
+            !markdown.contains("](") &&
+            !markdown.contains("http", ignoreCase = true)
+        ) return markdown
+        val out = StringBuilder(markdown.length + 32)
+        var inFence = false
+        for ((idx, rawLine) in markdown.lines().withIndex()) {
+            if (idx > 0) out.append('\n')
+            val t = rawLine.trimStart()
+            if (t.startsWith("```")) {
+                inFence = !inFence
+                out.append(rawLine)
+                continue
+            }
+            if (inFence) {
+                out.append(rawLine)
+                continue
+            }
+            val parts = rawLine.split('`')
+            for (pi in parts.indices) {
+                if (pi > 0) out.append('`')
+                val seg = parts[pi]
+                if (pi % 2 == 1) {
+                    out.append(seg)
+                } else {
+                    var s = htmlAudioRegex.replace(seg) { m ->
+                        val src = m.groupValues[1].ifBlank { m.groupValues[2] }.trim()
+                        if (src.isNotEmpty()) "\n![audio]($src)\n" else m.value
+                    }
+                    s = mdAudioLinkRegex.replace(s) { m ->
+                        val label = m.groupValues[1].trim()
+                        val url = m.groupValues[2].trim()
+                        if (ir.jefflab.app.ui.jeff.JeffMediaDiskCache.isAudioCandidate(label, url)) {
+                            "\n![$label]($url)\n"
+                        } else m.value
+                    }
+                    s = bareAudioUrlRegex.replace(s) { m ->
+                        val url = m.groupValues[1].trimEnd('.', ',', ';', ':', '!', '?')
+                        "\n![audio]($url)\n"
+                    }
+                    out.append(s)
+                }
+            }
+        }
+        return out.toString()
+    }
+
     private fun mediaBlockFor(alt: String, url: String): Block {
-        val lastSeg = url.substringAfterLast('/')
-        val decoded = runCatching { java.net.URLDecoder.decode(lastSeg, "UTF-8") }.getOrDefault(lastSeg)
-        val ext = decoded.substringAfterLast('.', "").lowercase()
+        if (ir.jefflab.app.ui.jeff.JeffMediaDiskCache.isAudioCandidate(alt, url)) {
+            return Block.Audio(alt, url)
+        }
+        val ext = ir.jefflab.app.ui.jeff.JeffMediaDiskCache.cleanExtension(url)
         return when (ext) {
             in nativeVideoExts -> Block.Video(alt, url)
             in nativeAudioExts -> Block.Audio(alt, url)
@@ -113,7 +172,7 @@ object MarkdownParser {
 
     fun parse(markdown: String): List<Block> {
         android.util.Log.d("MdParser", "parse() len=${markdown.length} preview=${markdown.take(160).replace("\n","\\n")}")
-        val lines = markdown.lines()
+        val lines = preprocessAudioMarkdown(markdown).lines()
         val blocks = mutableListOf<Block>()
         var i = 0
 

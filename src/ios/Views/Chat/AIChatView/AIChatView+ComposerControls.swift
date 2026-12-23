@@ -66,28 +66,23 @@ extension AIChatView {
     var inputBottomRow: AnyView {
         let row = HStack(spacing: 12) {
             attachmentMenuButton
-            if JeffModeManager.shared.isDoMode { slashMenuButton }
-            jeffModeTogglePill
+            ComposerModeAndSlashControls(
+                showEditPill: vm.editingMessageId != nil,
+                slashButton: { AnyView(slashMenuButton) },
+                pill: { AnyView(JeffModeTogglePillView().fixedSize(horizontal: true, vertical: false)) }
+            )
             if vm.editingMessageIndex != nil { editExitButton }
             Spacer()
-            // Mutually exclusive with editExitButton: while editing a past
-            // message the exit capsule owns this row — showing both capsules
-            // overflows the row and they render overlapped.
             if voiceInputActive, vm.editingMessageIndex == nil {
                 readAloudToolbarToggle
                 Spacer()
             }
-            micButtonContainer
             sendButton
         }
         return AnyView(row)
     }
 
-    /// [T-ios-de-voice-toolbar] Fixed controls in `inputBottomRow`: two 34pt
-    /// leading buttons, the 34pt mic and the 34pt send button, plus the four
-    /// 12pt HStack gaps between them. Everything left over is what the
-    /// read-aloud capsule may use.
-    private static let readAloudRowFixedWidth: CGFloat = 34 * 4 + 12 * 4
+    private static let readAloudRowFixedWidth: CGFloat = 34 * 3 + 12 * 3
 
     /// Free width below which the toggle drops its text and becomes icon-only.
     ///
@@ -272,28 +267,7 @@ extension AIChatView {
         }
     }
 
-    /// Mic button plus the attached language-picker sheet.
-    private var micButtonContainer: some View {
-        MicButton(speechManager: speechManager, inputFocused: $inputFocused, onTap: {
-            if voiceInputActive {
-                // Already in voice mode — the "T" button switches back to text.
-                // [T-ios-voice-keyboard-text-carry] Keep the transcript: the
-                // composer mirrors it, so clearing here would empty the input
-                // box and lose the dictated text on the way back to keyboard.
-                voiceVM.reset(clearTranscript: false)
-                withAnimation(.easeInOut(duration: 0.2)) { voiceInputActive = false }
-            } else {
-                // Mark the composition as voice-assisted (committed to the
-                // "voice" input-mode preference only at send time). Switch the
-                // composer into inline voice mode — the single voice entry point.
-                vm.voiceUsedInComposition = true
-                // Switching text→voice opens the panel expanded this one time;
-                // afterwards it resumes the remembered expand/compact state.
-                VoiceModePreference.shared.enteredFromText = true
-                withAnimation(.easeInOut(duration: 0.2)) { voiceInputActive = true }
-            }
-        }, isVoiceActive: voiceInputActive)
-    }
+    // micButtonContainer removed from composer input bar.
 
     /// Send / Enqueue / Stop circular button.
     ///
@@ -541,6 +515,24 @@ extension AIChatView {
             ? min(max(UIScreen.main.bounds.height * composerHeightFraction,
                       Self.composerDefaultHeight), composerMaxHeight)
             : Self.composerDefaultHeight
+    }
+}
+
+private struct ComposerModeAndSlashControls: View {
+    @ObservedObject private var mgr = JeffModeManager.shared
+    let showEditPill: Bool
+    let slashButton: () -> AnyView
+    let pill: () -> AnyView
+
+    var body: some View {
+        HStack(spacing: 12) {
+            if mgr.isDoMode {
+                slashButton()
+            }
+            if !showEditPill {
+                pill()
+            }
+        }
     }
 }
 

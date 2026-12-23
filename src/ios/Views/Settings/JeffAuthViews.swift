@@ -2250,23 +2250,78 @@ enum JeffMediaDiskCache {
     static let audioExts: Set<String> = ["mp3", "wav", "m4a", "aac", "ogg", "flac", "opus", "caf"]
     static let videoExts: Set<String> = ["mp4", "mov", "m4v", "webm", "mkv", "avi"]
 
+    static func mimeToAudioExt(_ mime: String?) -> String? {
+        guard let rawMime = mime?.split(separator: ";").first else { return nil }
+        let m = rawMime.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        if m.contains("mpeg") || m.contains("mp3") { return "mp3" }
+        if m.contains("wav") || m.contains("wave") { return "wav" }
+        if m.contains("mp4") || m.contains("m4a") { return "m4a" }
+        if m.contains("aac") { return "aac" }
+        if m.contains("opus") { return "opus" }
+        if m.contains("ogg") { return "ogg" }
+        if m.contains("flac") { return "flac" }
+        if m.contains("caf") { return "caf" }
+        return nil
+    }
+
     static func cleanExtension(for raw: String) -> String {
-        let noQuery = raw.split(separator: "?", maxSplits: 1).first.map(String.init) ?? raw
+        let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        let low = trimmed.lowercased()
+        if low.hasPrefix("data:audio/") {
+            let afterData = String(low.dropFirst(5))
+            let mime = afterData.split(separator: ";", maxSplits: 1).first
+                .flatMap { $0.split(separator: ",", maxSplits: 1).first }
+                .map(String.init)
+            return mimeToAudioExt(mime) ?? "mp3"
+        }
+        let noQuery = trimmed.split(separator: "?", maxSplits: 1).first.map(String.init) ?? trimmed
         let noFrag = noQuery.split(separator: "#", maxSplits: 1).first.map(String.init) ?? noQuery
-        return URL(string: noFrag)?.pathExtension.lowercased()
-            ?? (noFrag as NSString).pathExtension.lowercased()
+        let pathExt = (URL(string: noFrag)?.pathExtension ?? (noFrag as NSString).pathExtension).lowercased()
+        if !pathExt.isEmpty && pathExt.count <= 6 {
+            return pathExt
+        }
+        if let u = URL(string: trimmed),
+           let comps = URLComponents(url: u, resolvingAgainstBaseURL: false),
+           let qVal = comps.queryItems?.first(where: { ["format", "ext", "type"].contains($0.name.lowercased()) })?.value?.lowercased(),
+           !qVal.isEmpty, qVal.count <= 6 {
+            return qVal
+        }
+        return ""
     }
 
     static func mediaKind(for raw: String) -> JeffMediaKind {
         let ext = cleanExtension(for: raw)
-        if audioExts.contains(ext) { return .audio }
+        if raw.trimmingCharacters(in: .whitespacesAndNewlines).lowercased().hasPrefix("data:audio/") || audioExts.contains(ext) {
+            return .audio
+        }
         if videoExts.contains(ext) { return .video }
         return .image
     }
 
+    static func isAudioCandidate(source: String, alt: String) -> Bool {
+        if mediaKind(for: source) == .audio { return true }
+        let lowSrc = source.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        let ext = cleanExtension(for: source)
+        if videoExts.contains(ext) || ["png", "jpg", "jpeg", "gif", "webp", "bmp", "svg"].contains(ext) {
+            return false
+        }
+        let lowAlt = alt.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        let altHints: Set<String> = ["audio", "voice", "tts", "ویس", "صوت", "صدا", "فایل صوتی", "پیام صوتی", "پخش / دانلود صوت", "play / download audio"]
+        let isAudioAlt = altHints.contains(lowAlt)
+        let isAudioPath = lowSrc.contains("/v1/audio/") || lowSrc.contains("/tts")
+        let isFetchable = lowSrc.hasPrefix("http://") || lowSrc.hasPrefix("https://") ||
+            lowSrc.hasPrefix("jeff://") || lowSrc.hasPrefix("jefflab://") || lowSrc.hasPrefix("file://")
+        return isFetchable && (isAudioAlt || isAudioPath)
+    }
+
     static func stableKey(for raw: String) -> String {
-        let base = (raw.split(separator: "?", maxSplits: 1).first.map(String.init) ?? raw)
-            .split(separator: "#", maxSplits: 1).first.map(String.init) ?? raw
+        let base: String
+        if raw.lowercased().hasPrefix("data:") {
+            base = raw
+        } else {
+            base = (raw.split(separator: "?", maxSplits: 1).first.map(String.init) ?? raw)
+                .split(separator: "#", maxSplits: 1).first.map(String.init) ?? raw
+        }
         var h1: UInt64 = 0xcbf29ce484222325
         var h2: UInt64 = 0x84222325cbf29ce4
         for b in base.utf8 {
@@ -2285,8 +2340,17 @@ enum JeffMediaDiskCache {
 
     static func fileURL(for raw: String) -> URL {
         let ext = cleanExtension(for: raw)
-        let safeExt = ext.isEmpty ? "bin" : ext
-        return cacheDir.appendingPathComponent("\(stableKey(for: raw)).\(safeExt)")
+        let key = stableKey(for: raw)
+        if !ext.isEmpty {
+            return cacheDir.appendingPathComponent("\(key).\(ext)")
+        }
+        for candidateExt in audioExts.union(videoExts).union(["jpg", "png"]) {
+            let cand = cacheDir.appendingPathComponent("\(key).\(candidateExt)")
+            if FileManager.default.fileExists(atPath: cand.path) {
+                return cand
+            }
+        }
+        return cacheDir.appendingPathComponent("\(key).bin")
     }
 
     static func cachedData(for raw: String) -> Data? {
@@ -2311,6 +2375,32 @@ enum JeffMediaDiskCache {
         return false
     }
 
+    static func looksLikeTextError(_ data: Data) -> Bool {
+        guard !data.isEmpty else { return true }
+        let prefix = String(data: data.prefix(64), encoding: .utf8)?
+            .trimmingCharacters(in: .whitespacesAndNewlines).lowercased() ?? ""
+        if prefix.hasPrefix("<!doctype") || prefix.hasPrefix("<html") || prefix.hasPrefix("<?xml") { return true }
+        if prefix.hasPrefix("{") && (prefix.contains("\"error\"") || prefix.contains("\"detail\"") || prefix.contains("\"message\"")) {
+            return true
+        }
+        return false
+    }
+
+    static func detectAudioExtension(data: Data, contentType: String?) -> String? {
+        if data.count >= 4 {
+            let b = [UInt8](data.prefix(16))
+            if b[0] == 0x49 && b[1] == 0x44 && b[2] == 0x33 { return "mp3" } // ID3
+            if b[0] == 0xFF && (b[1] & 0xE0) == 0xE0 { return "mp3" } // MPEG sync
+            if b.count >= 12 && b[0] == 0x52 && b[1] == 0x49 && b[2] == 0x46 && b[3] == 0x46 &&
+                b[8] == 0x57 && b[9] == 0x41 && b[10] == 0x56 && b[11] == 0x45 { return "wav" }
+            if b[0] == 0x4F && b[1] == 0x67 && b[2] == 0x67 && b[3] == 0x53 { return "ogg" }
+            if b[0] == 0x66 && b[1] == 0x4C && b[2] == 0x61 && b[3] == 0x43 { return "flac" }
+            if b[0] == 0x63 && b[1] == 0x61 && b[2] == 0x66 && b[3] == 0x66 { return "caf" }
+            if b.count >= 8 && b[4] == 0x66 && b[5] == 0x74 && b[6] == 0x79 && b[7] == 0x70 { return "m4a" }
+        }
+        return mimeToAudioExt(contentType)
+    }
+
     static func downloadAndCache(url: URL, rawSource: String) async -> URL? {
         let local = fileURL(for: rawSource)
         if FileManager.default.fileExists(atPath: local.path),
@@ -2329,6 +2419,60 @@ enum JeffMediaDiskCache {
                !data.isEmpty {
                 save(data, for: rawSource)
                 return local
+            }
+            if attempt == 0 {
+                try? await Task.sleep(nanoseconds: 700_000_000)
+            }
+        }
+        return nil
+    }
+
+    static func downloadAndCacheAudio(url: URL?, rawSource: String) async -> URL? {
+        let trimmed = rawSource.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return nil }
+
+        let existing = fileURL(for: trimmed)
+        if FileManager.default.fileExists(atPath: existing.path),
+           let sz = (try? existing.resourceValues(forKeys: [.fileSizeKey]))?.fileSize, sz > 0,
+           let cached = try? Data(contentsOf: existing), !looksLikeTextError(cached) {
+            return existing
+        }
+
+        let key = stableKey(for: trimmed)
+        if trimmed.lowercased().hasPrefix("data:audio/"),
+           let commaIdx = trimmed.firstIndex(of: ",") {
+            let header = String(trimmed[trimmed.index(trimmed.startIndex, offsetBy: 5)..<commaIdx])
+            let mime = header.split(separator: ";").first.map(String.init)
+            let b64 = String(trimmed[trimmed.index(after: commaIdx)...])
+            guard let data = Data(base64Encoded: b64, options: .ignoreUnknownCharacters), !data.isEmpty else {
+                return nil
+            }
+            let ext = detectAudioExtension(data: data, contentType: mime) ?? mimeToAudioExt(mime) ?? "mp3"
+            let dst = cacheDir.appendingPathComponent("\(key).\(ext)")
+            try? data.write(to: dst, options: .atomic)
+            return FileManager.default.fileExists(atPath: dst.path) ? dst : nil
+        }
+
+        guard let fetchURL = url ?? URL(string: trimmed) else { return nil }
+        let cfg = URLSessionConfiguration.default
+        cfg.timeoutIntervalForRequest = 30
+        cfg.timeoutIntervalForResource = 120
+        let sess = URLSession(configuration: cfg)
+        for attempt in 0..<2 {
+            var req = URLRequest(url: fetchURL)
+            req.setValue("JeffApp/4.0", forHTTPHeaderField: "User-Agent")
+            req.setValue("audio/*, */*", forHTTPHeaderField: "Accept")
+            if let (data, resp) = try? await sess.data(for: req),
+               let http = resp as? HTTPURLResponse, (200...299).contains(http.statusCode),
+               !data.isEmpty, !looksLikeTextError(data) {
+                let ct = http.value(forHTTPHeaderField: "Content-Type")
+                let urlExt = cleanExtension(for: trimmed)
+                let finalExt = audioExts.contains(urlExt) ? urlExt : (detectAudioExtension(data: data, contentType: ct) ?? "mp3")
+                let dst = cacheDir.appendingPathComponent("\(key).\(finalExt)")
+                try? data.write(to: dst, options: .atomic)
+                if FileManager.default.fileExists(atPath: dst.path) {
+                    return dst
+                }
             }
             if attempt == 0 {
                 try? await Task.sleep(nanoseconds: 700_000_000)

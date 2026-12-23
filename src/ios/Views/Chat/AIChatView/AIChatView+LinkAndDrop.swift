@@ -152,6 +152,16 @@ extension AIChatView {
 
     func handleJeffLabURLTap(_ url: URL) -> OpenURLAction.Result {
         if let scheme = url.scheme?.lowercased(), scheme == "http" || scheme == "https" {
+            if JeffMediaDiskCache.mediaKind(for: url.absoluteString) == .audio {
+                Task { @MainActor in
+                    if let local = await JeffMediaDiskCache.downloadAndCacheAudio(url: url, rawSource: url.absoluteString) {
+                        withAnimation { previewAudioFile = local }
+                    } else {
+                        withAnimation { safariURL = url }
+                    }
+                }
+                return .handled
+            }
             withAnimation { safariURL = url }
             return .handled
         }

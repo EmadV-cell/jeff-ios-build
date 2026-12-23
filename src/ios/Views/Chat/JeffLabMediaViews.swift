@@ -1183,9 +1183,9 @@ private struct JeffRemoteMediaBox: View {
         Group {
             if let fileURL = localURL {
                 if kind == .audio {
-                    JeffLabAudioPlayerView(url: fileURL, fileURL: fileURL)
+                    JeffLabAudioPlayerView(url: url, fileURL: fileURL)
                 } else {
-                    JeffLabVideoPlayerView(url: fileURL, fileURL: fileURL)
+                    JeffLabVideoPlayerView(url: url, fileURL: fileURL)
                 }
             } else if failed {
                 Button {
@@ -1212,7 +1212,12 @@ private struct JeffRemoteMediaBox: View {
     }
 
     private func fetch() async {
-        let local = await JeffMediaDiskCache.downloadAndCache(url: url, rawSource: url.absoluteString)
+        let local: URL?
+        if kind == .audio {
+            local = await JeffMediaDiskCache.downloadAndCacheAudio(url: url, rawSource: url.absoluteString)
+        } else {
+            local = await JeffMediaDiskCache.downloadAndCache(url: url, rawSource: url.absoluteString)
+        }
         await MainActor.run {
             if let local { self.localURL = local }
             else { self.failed = true }

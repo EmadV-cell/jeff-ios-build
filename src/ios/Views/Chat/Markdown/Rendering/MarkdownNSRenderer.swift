@@ -688,6 +688,9 @@ final class MarkdownNSRenderer {
     // MARK: HTML Block
 
     private func renderHTMLBlock(_ content: String, quoteDepth: Int) -> RenderedBlock {
+        if let src = Self.extractHTMLAudioSource(from: content) {
+            return RenderedBlock(attributed: renderAudioAttachment(source: src, title: nil), topMargin: 0, bottomMargin: 12)
+        }
         var attrs = baseAttributes(quoteDepth: quoteDepth)
         let style: NSMutableParagraphStyle
         if let existing = attrs[.paragraphStyle] as? NSParagraphStyle {
@@ -768,17 +771,28 @@ final class MarkdownNSRenderer {
         return result
     }
 
-    private func renderAudioAttachment(source: String) -> NSAttributedString {
+    private func renderAudioAttachment(source: String, title: String? = nil) -> NSAttributedString {
         let attachment: AudioAttachment
         if let cached = audioAttachmentCache[source] {
             attachment = cached
         } else {
-            attachment = AudioAttachment(source: source, theme: theme)
+            attachment = AudioAttachment(source: source, title: title, theme: theme)
             audioAttachmentCache[source] = attachment
         }
         let result = NSMutableAttributedString(attachment: attachment)
         result.addAttribute(.font, value: theme.baseFont, range: NSRange(location: 0, length: result.length))
         return result
+    }
+
+    private static func extractHTMLAudioSource(from html: String) -> String? {
+        guard html.range(of: "<audio", options: .caseInsensitive) != nil else { return nil }
+        let pattern = #"src\s*=\s*["']([^"']+)["']"#
+        guard let rx = try? NSRegularExpression(pattern: pattern, options: .caseInsensitive) else { return nil }
+        let ns = html as NSString
+        guard let m = rx.firstMatch(in: html, range: NSRange(location: 0, length: ns.length)),
+              m.numberOfRanges > 1 else { return nil }
+        let src = ns.substring(with: m.range(at: 1)).trimmingCharacters(in: .whitespacesAndNewlines)
+        return src.isEmpty ? nil : src
     }
 
     // MARK: Inline Rendering
@@ -966,6 +980,10 @@ final class MarkdownNSRenderer {
             return renderInlines(children, baseAttributes: strikeAttrs)
 
         case .link(let destination, let children):
+            let labelText = children.plainText
+            if JeffMediaDiskCache.isAudioCandidate(source: destination, alt: labelText) {
+                return renderAudioAttachment(source: destination, title: labelText)
+            }
             var linkAttrs = attrs
             if let url = normalizedLinkURL(from: destination) {
                 linkAttrs[.link] = url
@@ -975,23 +993,25 @@ final class MarkdownNSRenderer {
             return renderInlines(children, baseAttributes: linkAttrs)
 
         case .image(let source, let children):
-            let ext = URL(string: source)?.pathExtension.lowercased() ?? ""
+            let ext = JeffMediaDiskCache.cleanExtension(for: source)
             let altText = children.plainText
             imgLogger.info("[JeffLabImage][InlineParse] .image node src=\(source) ext=\(ext) alt=\(altText)")
-            if nativeAudioExts.contains(ext) {
-                return renderAudioAttachment(source: source)
+            if JeffMediaDiskCache.isAudioCandidate(source: source, alt: altText) || nativeAudioExts.contains(ext) {
+                return renderAudioAttachment(source: source, title: altText)
             } else if nativeVideoExts.contains(ext) {
                 return renderVideoAttachment(source: source)
             } else if nativeImageExts.contains(ext) || ext.isEmpty {
                 imgLogger.info("[JeffLabImage][InlineParse] routing to IMAGE attachment src=\(source)")
                 return renderImageAttachment(source: source)
             } else {
-                // Unknown extension — render as image attachment (best guess)
                 imgLogger.info("[JeffLabImage][InlineParse] unknown ext=\(ext), routing to IMAGE attachment (best guess) src=\(source)")
                 return renderImageAttachment(source: source)
             }
 
         case .html(let html):
+            if let src = Self.extractHTMLAudioSource(from: html) {
+                return renderAudioAttachment(source: src, title: nil)
+            }
             return NSAttributedString(string: html, attributes: attrs)
 
         case .softBreak:

@@ -12,6 +12,7 @@
 //
 
 import AVFoundation
+import CoreMedia
 import Combine
 import CoreText
 import Photos
@@ -22,14 +23,16 @@ import UIKit
 
 final class AudioAttachment: NSTextAttachment {
     let source: String
+    let title: String?
     let theme: SelectableMarkdownTheme
     private var resolvedURL: URL?
-    private var isResolved = false
+    private var isRemoteOrData = false
 
     static let attachmentHeight: CGFloat = 70
 
-    init(source: String, theme: SelectableMarkdownTheme) {
+    init(source: String, title: String? = nil, theme: SelectableMarkdownTheme) {
         self.source = source
+        self.title = title
         self.theme = theme
         super.init(data: nil, ofType: nil)
         self.image = Self.transparentImage
@@ -44,20 +47,29 @@ final class AudioAttachment: NSTextAttachment {
     }()
 
     private func resolveURL() {
-        // Strip query parameters for file URL resolution (they are metadata, not part of the path)
+        let trimmed = source.trimmingCharacters(in: .whitespacesAndNewlines)
+        let low = trimmed.lowercased()
+        if low.hasPrefix("http://") || low.hasPrefix("https://") || low.hasPrefix("data:audio/") {
+            isRemoteOrData = true
+            let cached = JeffMediaDiskCache.fileURL(for: trimmed)
+            if FileManager.default.fileExists(atPath: cached.path) {
+                resolvedURL = cached
+            }
+            return
+        }
+        // Only strip query parameters for jeff:// local sandbox resolution.
         let cleanSource: String
-        if let url = URL(string: source), var components = URLComponents(url: url, resolvingAgainstBaseURL: false) {
+        if let url = URL(string: trimmed), var components = URLComponents(url: url, resolvingAgainstBaseURL: false) {
             components.queryItems = nil
-            cleanSource = components.url?.absoluteString ?? source
+            cleanSource = components.url?.absoluteString ?? trimmed
         } else {
-            cleanSource = source
+            cleanSource = trimmed
         }
         if let url = URL(string: cleanSource), (url.scheme == "jefflab" || url.scheme == "jeff") {
             resolvedURL = resolveJeffLabFileURLForNativeText(url: url)
         } else if let url = URL(string: cleanSource) {
             resolvedURL = url
         }
-        isResolved = true
     }
 
     override func attachmentBounds(for textContainer: NSTextContainer?, proposedLineFragment lineFrag: CGRect, glyphPosition position: CGPoint, characterIndex charIndex: Int) -> CGRect {
@@ -78,8 +90,13 @@ final class AudioAttachment: NSTextAttachment {
         bg.clipsToBounds = true
         container.addSubview(bg)
 
-        let rawFilename = source.components(separatedBy: "/").last ?? source
-        let filename = rawFilename.components(separatedBy: "?").first ?? rawFilename
+        let displayName: String = {
+            if let t = title?.trimmingCharacters(in: .whitespacesAndNewlines), !t.isEmpty { return t }
+            if source.lowercased().hasPrefix("data:") { return "Audio" }
+            let rawFilename = source.components(separatedBy: "/").last ?? source
+            let clean = rawFilename.components(separatedBy: "?").first ?? rawFilename
+            return clean.removingPercentEncoding ?? clean
+        }()
 
         // Waveform icon + filename
         let waveIcon = UIImageView(image: UIImage(systemName: "waveform"))
@@ -88,11 +105,11 @@ final class AudioAttachment: NSTextAttachment {
         bg.addSubview(waveIcon)
 
         let nameLabel = UILabel()
-        nameLabel.text = filename
+        nameLabel.text = displayName
         nameLabel.font = .systemFont(ofSize: 12)
         nameLabel.textColor = .secondaryLabel
         nameLabel.lineBreakMode = .byTruncatingMiddle
-        nameLabel.frame = CGRect(x: 28, y: 8, width: maxW - 62, height: 16)
+        nameLabel.frame = CGRect(x: 28, y: 8, width: maxW - 64, height: 16)
         bg.addSubview(nameLabel)
 
         // Play button
@@ -106,7 +123,7 @@ final class AudioAttachment: NSTextAttachment {
         // Slider
         let slider = UISlider()
         slider.minimumTrackTintColor = .systemOrange
-        slider.frame = CGRect(x: 46, y: 34, width: maxW - 100, height: 22)
+        slider.frame = CGRect(x: 46, y: 34, width: maxW - 104, height: 22)
         slider.value = 0
         bg.addSubview(slider)
 
@@ -116,8 +133,18 @@ final class AudioAttachment: NSTextAttachment {
         durLabel.font = .monospacedDigitSystemFont(ofSize: 11, weight: .regular)
         durLabel.textColor = .secondaryLabel
         durLabel.textAlignment = .right
-        durLabel.frame = CGRect(x: maxW - 50, y: 36, width: 40, height: 16)
+        durLabel.frame = CGRect(x: maxW - 54, y: 36, width: 44, height: 16)
         bg.addSubview(durLabel)
+
+        // Tap on filename area opens fullscreen audio preview (leaves expandBtn clear on trailing edge)
+        let tapTarget = UIView(frame: CGRect(x: 0, y: 0, width: max(0, maxW - 34), height: 28))
+        tapTarget.backgroundColor = .clear
+        tapTarget.isUserInteractionEnabled = true
+        bg.addSubview(tapTarget)
+        let audioTap = AudioTapGesture(target: nil, action: nil)
+        audioTap.fileURL = resolvedURL
+        audioTap.addTarget(audioTap, action: #selector(AudioTapGesture.handleTap))
+        tapTarget.addGestureRecognizer(audioTap)
 
         // Expand button (top-right)
         let expandBtn = UIButton(type: .system)
@@ -127,72 +154,74 @@ final class AudioAttachment: NSTextAttachment {
         expandBtn.frame = CGRect(x: maxW - 28, y: 6, width: 22, height: 22)
         bg.addSubview(expandBtn)
 
-        // Wire up audio playback controller
-        let controller = InlineAudioController(fileURL: resolvedURL, playButton: playBtn, slider: slider, durationLabel: durLabel)
-        // Keep controller alive by attaching to the view
-        objc_setAssociatedObject(bg, &InlineAudioController.associatedKey, controller, .OBJC_ASSOCIATION_RETAIN_NONATOMIC)
-
-        // Expand button action
         let expandTap = AudioTapGesture(target: nil, action: nil)
         expandTap.fileURL = resolvedURL
         expandTap.addTarget(expandTap, action: #selector(AudioTapGesture.handleTap))
         expandBtn.addTarget(expandTap, action: #selector(AudioTapGesture.handleTap), for: .touchUpInside)
-        // Keep expandTap alive
         objc_setAssociatedObject(expandBtn, &AudioTapGesture.expandTapKey, expandTap, .OBJC_ASSOCIATION_RETAIN_NONATOMIC)
 
-        // Tap on filename area opens fullscreen audio preview
-        let tapTarget = UIView(frame: CGRect(x: 0, y: 0, width: maxW, height: 26))
-        tapTarget.backgroundColor = .clear
-        tapTarget.isUserInteractionEnabled = true
-        bg.addSubview(tapTarget)
-        let audioTap = AudioTapGesture(target: nil, action: nil)
-        audioTap.fileURL = resolvedURL
-        audioTap.addTarget(audioTap, action: #selector(AudioTapGesture.handleTap))
-        tapTarget.addGestureRecognizer(audioTap)
+        let controller = InlineAudioController(
+            source: source,
+            initialFileURL: resolvedURL,
+            isRemoteOrData: isRemoteOrData,
+            playButton: playBtn,
+            slider: slider,
+            durationLabel: durLabel,
+            expandTap: expandTap,
+            titleTap: audioTap
+        )
+        objc_setAssociatedObject(bg, &InlineAudioController.associatedKey, controller, .OBJC_ASSOCIATION_RETAIN_NONATOMIC)
 
         return container
     }
 }
 
-/// Manages inline audio UI by delegating to GlobalAudioPlayer singleton.
+/// Manages inline audio UI by downloading remote/data audio locally and delegating to GlobalAudioPlayer.
 private final class InlineAudioController: NSObject {
     static var associatedKey: UInt8 = 0
 
-    private let fileURL: URL?
+    private let source: String
+    private var fileURL: URL?
+    private let isRemoteOrData: Bool
     private weak var playButton: UIButton?
     private weak var slider: UISlider?
     private weak var durationLabel: UILabel?
+    private weak var expandTap: AudioTapGesture?
+    private weak var titleTap: AudioTapGesture?
+    private var isDownloading = false
+    private var downloadFailed = false
+    private var playWhenReady = false
     private var cancellables = Set<AnyCancellable>()
 
-    init(fileURL: URL?, playButton: UIButton, slider: UISlider, durationLabel: UILabel) {
-        self.fileURL = fileURL
+    init(
+        source: String,
+        initialFileURL: URL?,
+        isRemoteOrData: Bool,
+        playButton: UIButton,
+        slider: UISlider,
+        durationLabel: UILabel,
+        expandTap: AudioTapGesture,
+        titleTap: AudioTapGesture
+    ) {
+        self.source = source
+        self.fileURL = initialFileURL
+        self.isRemoteOrData = isRemoteOrData
         self.playButton = playButton
         self.slider = slider
         self.durationLabel = durationLabel
+        self.expandTap = expandTap
+        self.titleTap = titleTap
         super.init()
 
         playButton.addTarget(self, action: #selector(togglePlayPause), for: .touchUpInside)
         slider.addTarget(self, action: #selector(sliderChanged), for: .valueChanged)
 
-        // Pre-load duration for display
-        // Note: auto_play is NOT triggered here because InlineAudioController is
-        // re-created every time the view renders (including when re-entering a
-        // conversation). Auto-play on LLM response is handled by
-        // AIChatViewModel.triggerAutoPlayAudio() which only fires once at the end
-        // of streaming.
-        if let fileURL {
-            Task.detached(priority: .userInitiated) {
-                guard let p = try? AVAudioPlayer(contentsOf: fileURL) else { return }
-                p.prepareToPlay()
-                let dur = p.duration
-                await MainActor.run {
-                    slider.maximumValue = Float(dur)
-                    durationLabel.text = Self.formatTime(dur)
-                }
-            }
+        if let initialFileURL {
+            probeDuration(at: initialFileURL)
+        } else if isRemoteOrData {
+            startDownload()
         }
 
-        // Subscribe to global player state on the main actor
         Task { @MainActor [weak self] in
             guard let self else { return }
             let gp = GlobalAudioPlayer.shared
@@ -221,7 +250,7 @@ private final class InlineAudioController: NSObject {
             gp.$duration.combineLatest(gp.$activeFileURL)
                 .receive(on: DispatchQueue.main)
                 .sink { [weak self] dur, activeURL in
-                    guard let self, let url = self.fileURL else { return }
+                    guard let self, let url = self.fileURL, dur > 0 else { return }
                     if activeURL == url {
                         self.slider?.maximumValue = Float(dur)
                         self.durationLabel?.text = Self.formatTime(dur)
@@ -231,13 +260,67 @@ private final class InlineAudioController: NSObject {
         }
     }
 
+    private func probeDuration(at localURL: URL) {
+        Task.detached(priority: .userInitiated) { [weak self] in
+            var dur: TimeInterval = 0
+            if let p = try? AVAudioPlayer(contentsOf: localURL) {
+                p.prepareToPlay()
+                dur = p.duration
+            } else {
+                let asset = AVURLAsset(url: localURL)
+                if let cm = try? await asset.load(.duration) {
+                    let s = CMTimeGetSeconds(cm)
+                    if s.isFinite && s > 0 { dur = s }
+                }
+            }
+            guard dur > 0 else { return }
+            await MainActor.run { [weak self] in
+                self?.slider?.maximumValue = Float(dur)
+                self?.durationLabel?.text = Self.formatTime(dur)
+            }
+        }
+    }
+
+    private func startDownload() {
+        guard !isDownloading else { return }
+        isDownloading = true
+        downloadFailed = false
+        Task { @MainActor [weak self] in
+            guard let self else { return }
+            self.durationLabel?.text = "..."
+            let local = await JeffMediaDiskCache.downloadAndCacheAudio(url: URL(string: self.source), rawSource: self.source)
+            self.isDownloading = false
+            if let local {
+                self.fileURL = local
+                self.expandTap?.fileURL = local
+                self.titleTap?.fileURL = local
+                self.durationLabel?.text = "--:--"
+                self.probeDuration(at: local)
+                if self.playWhenReady {
+                    self.playWhenReady = false
+                    GlobalAudioPlayer.shared.play(url: local)
+                }
+            } else {
+                self.downloadFailed = true
+                self.playWhenReady = false
+                self.durationLabel?.text = "Retry"
+            }
+        }
+    }
+
     @MainActor @objc private func togglePlayPause() {
-        guard let url = fileURL else { return }
-        let gp = GlobalAudioPlayer.shared
-        if gp.isActive(url: url) {
-            gp.togglePlayPause()
-        } else {
-            gp.play(url: url)
+        if let url = fileURL {
+            let gp = GlobalAudioPlayer.shared
+            if gp.isActive(url: url) {
+                gp.togglePlayPause()
+            } else {
+                gp.play(url: url)
+            }
+        } else if isRemoteOrData {
+            playWhenReady = true
+            if !isDownloading {
+                startDownload()
+            }
         }
     }
 

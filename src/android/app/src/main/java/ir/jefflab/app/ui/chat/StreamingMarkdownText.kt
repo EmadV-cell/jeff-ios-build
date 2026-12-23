@@ -1,6 +1,7 @@
 package ir.jefflab.app.ui.chat
 
 import android.content.Context
+import androidx.compose.material.icons.filled.Refresh
 import android.content.Intent
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.ui.res.stringResource
@@ -1645,12 +1646,12 @@ private sealed class MdBlock(val raw: String) {
 }
 
 private val nativeVideoExts = setOf("mp4", "mov", "m4v", "avi", "mkv", "webm")
-private val nativeAudioExts = setOf("mp3", "m4a", "wav", "aac", "ogg", "flac")
+private val nativeAudioExts = setOf("mp3", "m4a", "wav", "aac", "ogg", "flac", "opus", "caf")
 
 private fun mediaBlockFrom(raw: String, alt: String, url: String): MdBlock {
-    // Classify by the last path segment's extension. Decoding first means a
-    // filename like `foo%23China.mp4` or `foo#China.mp4` still resolves to
-    // `.mp4` instead of being swallowed by `substringBefore('#')`.
+    if (ir.jefflab.app.ui.jeff.JeffMediaDiskCache.isAudioCandidate(alt, url)) {
+        return MdBlock.Audio(raw, alt, url)
+    }
     val ext = ir.jefflab.app.ui.jeff.JeffMediaDiskCache.cleanExtension(url)
     return when (ext) {
         in nativeVideoExts -> MdBlock.Video(raw, alt, url)
@@ -1661,6 +1662,49 @@ private fun mediaBlockFrom(raw: String, alt: String, url: String): MdBlock {
 
 /** Matches any `![alt](url)` anywhere in a line. Non-greedy to handle multiple per line. */
 private val inlineMediaRegex = Regex("""!\[([^\]\n]*)]\(([^)\s]+)\)""")
+private val htmlAudioSourceRegex = Regex(
+    """<audio\b[^>]*>.*?<source\b[^>]*\bsrc\s*=\s*["']([^"']+)["'][^>]*>.*?</audio>|<audio\b[^>]*\bsrc\s*=\s*["']([^"']+)["'][^>]*(?:/>|>.*?</audio>)""",
+    setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL),
+)
+private val mdAudioLinkRegex = Regex("""(?<!!)\[([^\]\n]+)\]\(([^)\s]+)\)""")
+private val bareAudioUrlRegex = Regex(
+    """(?<![(\["'=])(https?://[^\s<>"'\)\]]+\.(?:mp3|wav|m4a|aac|ogg|opus|flac|caf)(?:\?[^\s<>"'\)\]]*)?)""",
+    RegexOption.IGNORE_CASE,
+)
+
+private fun normalizeInlineAudioSyntax(text: String): String {
+    if (!text.contains("<audio", ignoreCase = true) && !text.contains("](") && !text.contains("http", ignoreCase = true)) {
+        return text
+    }
+    // Preserve inline backtick code spans untouched while normalizing audio syntax outside them.
+    val parts = text.split('`')
+    val sb = StringBuilder(text.length + 16)
+    for (idx in parts.indices) {
+        if (idx > 0) sb.append('`')
+        val seg = parts[idx]
+        if (idx % 2 == 1) {
+            sb.append(seg)
+        } else {
+            var s = htmlAudioSourceRegex.replace(seg) { m ->
+                val src = m.groupValues[1].ifBlank { m.groupValues[2] }.trim()
+                if (src.isNotEmpty()) "\n![audio]($src)\n" else m.value
+            }
+            s = mdAudioLinkRegex.replace(s) { m ->
+                val label = m.groupValues[1].trim()
+                val url = m.groupValues[2].trim()
+                if (ir.jefflab.app.ui.jeff.JeffMediaDiskCache.isAudioCandidate(label, url)) {
+                    "\n![$label]($url)\n"
+                } else m.value
+            }
+            s = bareAudioUrlRegex.replace(s) { m ->
+                val url = m.groupValues[1].trimEnd('.', ',', ';', ':', '!', '?')
+                "\n![audio]($url)\n"
+            }
+            sb.append(s)
+        }
+    }
+    return sb.toString()
+}
 
 // ─── Hoisted block-parser regexes ─────────────────────────────────────────────
 //
@@ -1708,33 +1752,35 @@ private fun isBlockquoteLine(trimmed: String): Boolean {
  * `[alt]` link — no preview card, no tap-to-play.
  */
 private fun splitParagraphOnInlineMedia(text: String): List<MdBlock> {
-    val matches = inlineMediaRegex.findAll(text).toList()
+    val normalized = normalizeInlineAudioSyntax(text)
+    val matches = inlineMediaRegex.findAll(normalized).toList()
     if (matches.isEmpty()) return listOf(MdBlock.Paragraph(text))
 
-    // Pre-check: only split when at least one match is a media (video/audio)
-    // that we can render as a card. Plain image-extension matches stay inline.
     val hasMediaExt = matches.any { m ->
+        val alt = m.groupValues[1]
         val url = m.groupValues[2]
         val ext = ir.jefflab.app.ui.jeff.JeffMediaDiskCache.cleanExtension(url)
-        ext in nativeVideoExts || ext in nativeAudioExts
+        ext in nativeVideoExts || ext in nativeAudioExts ||
+            ir.jefflab.app.ui.jeff.JeffMediaDiskCache.isAudioCandidate(alt, url)
     }
     if (!hasMediaExt) return listOf(MdBlock.Paragraph(text))
 
     val result = mutableListOf<MdBlock>()
     var cursor = 0
     for (m in matches) {
+        val alt = m.groupValues[1]
         val url = m.groupValues[2]
         val ext = ir.jefflab.app.ui.jeff.JeffMediaDiskCache.cleanExtension(url)
-        val isMedia = ext in nativeVideoExts || ext in nativeAudioExts
+        val isMedia = ext in nativeVideoExts || ext in nativeAudioExts ||
+            ir.jefflab.app.ui.jeff.JeffMediaDiskCache.isAudioCandidate(alt, url)
         if (!isMedia) continue
 
-        val preceding = text.substring(cursor, m.range.first).trim('\n', ' ', '\t')
+        val preceding = normalized.substring(cursor, m.range.first).trim('\n', ' ', '\t')
         if (preceding.isNotBlank()) result.add(MdBlock.Paragraph(preceding))
-        val alt = m.groupValues[1]
         result.add(mediaBlockFrom(m.value, alt, url))
         cursor = m.range.last + 1
     }
-    val tail = text.substring(cursor).trim('\n', ' ', '\t')
+    val tail = normalized.substring(cursor).trim('\n', ' ', '\t')
     if (tail.isNotBlank()) result.add(MdBlock.Paragraph(tail))
     return result
 }
@@ -3375,7 +3421,19 @@ private fun RenderMdVideo(block: MdBlock.Video) {
     val context = LocalContext.current
     val colors = currentMdColors()
     val sessionId = LocalMarkdownSessionId.current
-    val file = remember(block.url, sessionId) { resolveMdMediaFile(context, block.url, sessionId) }
+    val localDirect = remember(block.url, sessionId) { resolveMdMediaFile(context, block.url, sessionId) }
+    val isRemoteHttp = remember(block.url) {
+        block.url.startsWith("http://", ignoreCase = true) || block.url.startsWith("https://", ignoreCase = true)
+    }
+    val downloadedVideo by produceState<File?>(
+        initialValue = if (localDirect == null && isRemoteHttp) ir.jefflab.app.ui.jeff.JeffMediaDiskCache.cachedFile(context, block.url) else null,
+        key1 = block.url,
+    ) {
+        if (localDirect == null && isRemoteHttp && value == null) {
+            value = ir.jefflab.app.ui.jeff.JeffMediaDiskCache.downloadAndCache(context, block.url)
+        }
+    }
+    val file = localDirect ?: downloadedVideo
     val filename = remember(block.url) { filenameFromMdUrl(block.url) }
     var showPlayer by remember { mutableStateOf(false) }
 
@@ -3466,38 +3524,124 @@ private fun RenderMdAudio(block: MdBlock.Audio) {
     val context = LocalContext.current
     val colors = currentMdColors()
     val sessionId = LocalMarkdownSessionId.current
-    val file = remember(block.url, sessionId) { resolveMdMediaFile(context, block.url, sessionId) }
-    val filename = remember(block.url) { filenameFromMdUrl(block.url) }
+    val localDirect = remember(block.url, sessionId) { resolveMdMediaFile(context, block.url, sessionId) }
+    val isRemoteOrData = remember(block.url) {
+        block.url.startsWith("http://", ignoreCase = true) ||
+            block.url.startsWith("https://", ignoreCase = true) ||
+            block.url.startsWith("data:audio/", ignoreCase = true)
+    }
+    var retryNonce by remember(block.url) { mutableStateOf(0) }
+    var downloadedFile by remember(block.url) {
+        mutableStateOf(
+            if (localDirect == null && isRemoteOrData) {
+                ir.jefflab.app.ui.jeff.JeffMediaDiskCache.cachedFile(context, block.url)
+            } else null,
+        )
+    }
+    var isDownloading by remember(block.url) { mutableStateOf(false) }
+    var downloadFailed by remember(block.url) { mutableStateOf(false) }
+    var pendingAutoPlay by remember(block.url) { mutableStateOf(false) }
 
-    val player = remember(file?.absolutePath) {
-        if (file == null) null else try {
-            MediaPlayer().apply { setDataSource(file.absolutePath); prepare() }
-        } catch (t: Throwable) {
-            android.util.Log.w("MdStream", "audio prepare failed: ${t.message}")
-            null
+    LaunchedEffect(block.url, retryNonce) {
+        if (localDirect == null && isRemoteOrData && downloadedFile == null) {
+            isDownloading = true
+            downloadFailed = false
+            val f = ir.jefflab.app.ui.jeff.JeffMediaDiskCache.downloadAndCacheAudio(context, block.url)
+            isDownloading = false
+            if (f != null && f.exists() && f.length() > 0L) {
+                downloadedFile = f
+            } else {
+                downloadFailed = true
+                pendingAutoPlay = false
+            }
         }
     }
-    DisposableEffect(player) {
-        onDispose { try { player?.release() } catch (_: Throwable) {} }
-    }
-    var isPlaying by remember { mutableStateOf(false) }
-    var positionMs by remember { mutableStateOf(0) }
-    val durationMs = player?.duration ?: 0
 
-    LaunchedEffect(isPlaying) {
-        while (isPlaying && player != null) {
-            positionMs = try { player.currentPosition } catch (_: Throwable) { 0 }
-            if (!player.isPlaying) { isPlaying = false; break }
+    val file = localDirect ?: downloadedFile
+    val filename = remember(block.url) {
+        if (block.url.startsWith("data:", ignoreCase = true)) "Audio"
+        else filenameFromMdUrl(block.url).ifBlank { "Audio" }
+    }
+    val displayTitle = remember(block.alt, filename) {
+        block.alt.trim().takeIf { it.isNotEmpty() } ?: filename
+    }
+
+    var player by remember(file?.absolutePath) { mutableStateOf<MediaPlayer?>(null) }
+    var isPlaying by remember(file?.absolutePath) { mutableStateOf(false) }
+    var positionMs by remember(file?.absolutePath) { mutableStateOf(0) }
+    var durationMs by remember(file?.absolutePath) { mutableStateOf(0) }
+    var prepareFailed by remember(file?.absolutePath) { mutableStateOf(false) }
+
+    DisposableEffect(file?.absolutePath) {
+        val f = file
+        if (f == null) {
+            onDispose { }
+        } else {
+            var disposed = false
+            val mp = MediaPlayer()
+            try {
+                mp.setAudioAttributes(
+                    android.media.AudioAttributes.Builder()
+                        .setContentType(android.media.AudioAttributes.CONTENT_TYPE_MUSIC)
+                        .setUsage(android.media.AudioAttributes.USAGE_MEDIA)
+                        .build(),
+                )
+                mp.setDataSource(f.absolutePath)
+                mp.setOnPreparedListener { readyMp ->
+                    if (disposed) return@setOnPreparedListener
+                    durationMs = runCatching { readyMp.duration }.getOrDefault(0).coerceAtLeast(0)
+                    player = readyMp
+                    prepareFailed = false
+                    if (pendingAutoPlay) {
+                        pendingAutoPlay = false
+                        runCatching {
+                            readyMp.start()
+                            isPlaying = true
+                        }
+                    }
+                }
+                mp.setOnErrorListener { _, _, _ ->
+                    if (!disposed) {
+                        prepareFailed = true
+                        isPlaying = false
+                        pendingAutoPlay = false
+                    }
+                    true
+                }
+                mp.setOnCompletionListener {
+                    if (!disposed) {
+                        isPlaying = false
+                        positionMs = 0
+                        runCatching { mp.seekTo(0) }
+                    }
+                }
+                mp.prepareAsync()
+            } catch (t: Throwable) {
+                android.util.Log.w("MdStream", "audio prepare failed: ${t.message}")
+                prepareFailed = true
+                pendingAutoPlay = false
+                runCatching { mp.release() }
+            }
+            onDispose {
+                disposed = true
+                isPlaying = false
+                player = null
+                runCatching { if (mp.isPlaying) mp.stop() }
+                runCatching { mp.release() }
+            }
+        }
+    }
+
+    LaunchedEffect(isPlaying, player) {
+        val mp = player ?: return@LaunchedEffect
+        while (isPlaying) {
+            positionMs = runCatching { mp.currentPosition }.getOrDefault(0)
+            if (runCatching { !mp.isPlaying }.getOrDefault(true)) {
+                isPlaying = false
+                break
+            }
             delay(200)
         }
-    }
-    DisposableEffect(player) {
-        player?.setOnCompletionListener {
-            isPlaying = false
-            positionMs = 0
-            try { player.seekTo(0) } catch (_: Throwable) {}
-        }
-        onDispose { try { player?.setOnCompletionListener(null) } catch (_: Throwable) {} }
     }
 
     val tint = colors.link
@@ -3508,12 +3652,34 @@ private fun RenderMdAudio(block: MdBlock.Audio) {
             .clip(RoundedCornerShape(10.dp))
             .background(colors.inlineCodeBg)
             .border(0.5.dp, colors.tableBorder, RoundedCornerShape(10.dp))
-            .clickable(enabled = file != null) {
-                if (player == null) {
-                    file?.let { openMdMediaExternally(context, it, "audio/*") }
-                } else {
-                    if (isPlaying) { try { player.pause() } catch (_: Throwable) {} ; isPlaying = false }
-                    else { try { player.start(); isPlaying = true } catch (_: Throwable) {} }
+            .clickable {
+                when {
+                    isDownloading -> pendingAutoPlay = true
+                    downloadFailed -> {
+                        pendingAutoPlay = true
+                        retryNonce++
+                    }
+                    file != null && player == null && prepareFailed -> {
+                        openMdMediaExternally(context, file, "audio/*")
+                    }
+                    file != null && player == null -> {
+                        pendingAutoPlay = true
+                    }
+                    player != null -> {
+                        val mp = player!!
+                        if (isPlaying) {
+                            runCatching { mp.pause() }
+                            isPlaying = false
+                        } else {
+                            if (durationMs > 0 && positionMs >= durationMs - 150) {
+                                runCatching { mp.seekTo(0) }
+                                positionMs = 0
+                            }
+                            val started = runCatching { mp.start(); true }.getOrDefault(false)
+                            if (started) isPlaying = true
+                            else file?.let { openMdMediaExternally(context, it, "audio/*") }
+                        }
+                    }
                 }
             }
             .padding(horizontal = 10.dp, vertical = 10.dp),
@@ -3531,7 +3697,7 @@ private fun RenderMdAudio(block: MdBlock.Audio) {
                 .padding(horizontal = 10.dp),
         ) {
             MdText(
-                text = AnnotatedString(block.alt.ifEmpty { filename }),
+                text = AnnotatedString(displayTitle),
                 fontSize = 13.sp,
                 color = colors.text,
                 maxLines = 1,
@@ -3546,20 +3712,39 @@ private fun RenderMdAudio(block: MdBlock.Audio) {
                 color = tint,
                 trackColor = tint.copy(alpha = 0.2f),
             )
-            if (durationMs > 0) {
+            val statusLine = when {
+                isDownloading -> ir.jefflab.app.ui.jeff.JeffI18n.pick(context, "Downloading audio...", "در حال دریافت صوت...")
+                downloadFailed -> ir.jefflab.app.ui.jeff.JeffI18n.pick(context, "Tap to retry download", "خطا در دریافت — لمس برای تلاش مجدد")
+                durationMs > 0 -> "${formatMdMediaMs(positionMs)} / ${formatMdMediaMs(durationMs)}"
+                file != null && prepareFailed -> ir.jefflab.app.ui.jeff.JeffI18n.pick(context, "Tap to open in system player", "لمس برای پخش با پلیر دستگاه")
+                else -> ""
+            }
+            if (statusLine.isNotEmpty()) {
                 MdText(
-                    text = AnnotatedString("${formatMdMediaMs(positionMs)} / ${formatMdMediaMs(durationMs)}"),
+                    text = AnnotatedString(statusLine),
                     fontSize = 11.sp,
                     color = colors.blockquote,
                 )
             }
         }
-        Icon(
-            imageVector = if (isPlaying) Icons.Filled.Pause else Icons.Filled.PlayArrow,
-            contentDescription = if (isPlaying) "Pause" else "Play",
-            tint = tint,
-            modifier = Modifier.size(28.dp),
-        )
+        if (isDownloading) {
+            androidx.compose.material3.CircularProgressIndicator(
+                modifier = Modifier.size(22.dp),
+                strokeWidth = 2.dp,
+                color = tint,
+            )
+        } else {
+            Icon(
+                imageVector = when {
+                    downloadFailed -> Icons.Filled.Refresh
+                    isPlaying -> Icons.Filled.Pause
+                    else -> Icons.Filled.PlayArrow
+                },
+                contentDescription = if (isPlaying) "Pause" else "Play",
+                tint = tint,
+                modifier = Modifier.size(28.dp),
+            )
+        }
     }
 }
 
