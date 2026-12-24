@@ -69,6 +69,8 @@ final class BPETokenizer: @unchecked Sendable {
             return total + 4 // overhead for tool_result structure
         case .imageData(let data, _, _):
             return countImageTokens(data)
+        case .fileRef:
+            return 64
         }
     }
 

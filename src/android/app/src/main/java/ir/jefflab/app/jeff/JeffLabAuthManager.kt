@@ -209,6 +209,24 @@ object JeffLabAuthManager {
     private fun getStoredApiKey(context: Context): String =
         prefs(context).getString(KEY_API_KEY, "").orEmpty().trim()
 
+    /**
+     * Strict allowlisted credentials for Jeff Lab `/v1/files` uploads.
+     * Never exposes the Bearer token for non-HTTPS or non-jefflab.ir hosts.
+     */
+    fun getUploadCredentialsIfAllowed(context: Context): Pair<String, String>? {
+        val key = getStoredApiKey(context)
+        if (key.isBlank()) return null
+        val rawBase = prefs(context).getString(KEY_API_BASE, JEFF_API_BASE_URL)
+            .orEmpty().trim().ifBlank { JEFF_API_BASE_URL }.trimEnd('/')
+        val uri = runCatching { android.net.Uri.parse(rawBase) }.getOrNull() ?: return null
+        val scheme = uri.scheme?.lowercase().orEmpty()
+        val host = uri.host?.lowercase().orEmpty()
+        if (scheme != "https" || host !in setOf("api.jefflab.ir", "jefflab.ir", "www.jefflab.ir")) {
+            return null
+        }
+        return rawBase to key
+    }
+
     private fun saveSessionToken(context: Context, token: String) {
         if (token.isNotBlank()) {
             prefs(context).edit().putString(KEY_SESSION_TOKEN, token.trim()).apply()

@@ -493,6 +493,7 @@ extension AIChatViewModel {
             case .toolUse(let id, let name, _, _): return "TU(\(name),\(id.prefix(8)))"
             case .toolResult(let id, _, _, _, _, _, _, _, _): return "TR(\(id.prefix(8)))"
             case .imageData: return "image"
+            case .fileRef(_, let fn, _, _, _): return "file(\(fn))"
             }
         }
         AppLogger(category: "PairDiag").info("[PairDiag] subcut removes entry[\(entryIdx)].parts[\(partIdx)...]: [\(removedParts.joined(separator: ", "))]")

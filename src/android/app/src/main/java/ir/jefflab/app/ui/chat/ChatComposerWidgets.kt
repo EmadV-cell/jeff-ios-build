@@ -1,5 +1,6 @@
 package ir.jefflab.app.ui.chat
 
+import androidx.compose.material.icons.filled.GraphicEq
 // [T-android-split-chat] Composer/input widgets + tool preview/status bar
 // extracted verbatim from ChatScreen.kt: AttachmentChip, InputCircleButton,
 // MicButton, ToolPreviewThumbnail, FloatingToolStatusBar, ThinkingLevelPicker.
@@ -332,8 +333,13 @@ internal fun AttachmentChip(
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.Center,
                 ) {
+                    val chipIcon = when (attachment.kind) {
+                        InputAttachment.Kind.VIDEO -> Icons.Default.PlayArrow
+                        InputAttachment.Kind.AUDIO -> Icons.Default.GraphicEq
+                        else -> Icons.AutoMirrored.Filled.InsertDriveFile
+                    }
                     Icon(
-                        Icons.AutoMirrored.Filled.InsertDriveFile,
+                        chipIcon,
                         contentDescription = null,
                         tint = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.size(20.dp),
@@ -347,6 +353,70 @@ internal fun AttachmentChip(
                         textAlign = androidx.compose.ui.text.style.TextAlign.Center,
                         modifier = Modifier.padding(horizontal = 4.dp),
                     )
+                }
+            }
+            when (attachment.uploadState) {
+                InputAttachment.UploadState.NONE -> Unit
+                InputAttachment.UploadState.UPLOADING -> {
+                    Box(
+                        modifier = Modifier
+                            .matchParentSize()
+                            .background(Color.Black.copy(alpha = 0.58f), chipShape),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                            CircularProgressIndicator(
+                                progress = { attachment.uploadProgress.coerceIn(0f, 1f) },
+                                modifier = Modifier.size(22.dp),
+                                strokeWidth = 2.5.dp,
+                                color = Color.White,
+                            )
+                            Text(
+                                text = "${(attachment.uploadProgress * 100f).toInt()}%",
+                                style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.sp, fontWeight = FontWeight.Bold),
+                                color = Color.White,
+                            )
+                        }
+                    }
+                }
+                InputAttachment.UploadState.UPLOADED -> {
+                    Box(
+                        modifier = Modifier
+                            .align(Alignment.BottomEnd)
+                            .padding(3.dp)
+                            .size(16.dp)
+                            .background(Color(0xFF10B981), CircleShape),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(
+                            Icons.Default.Check,
+                            contentDescription = "Uploaded",
+                            tint = Color.White,
+                            modifier = Modifier.size(11.dp),
+                        )
+                    }
+                }
+                InputAttachment.UploadState.FAILED -> {
+                    Box(
+                        modifier = Modifier
+                            .matchParentSize()
+                            .background(Color.Black.copy(alpha = 0.68f), chipShape),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                            Icon(
+                                Icons.Default.Refresh,
+                                contentDescription = "Retry",
+                                tint = Color(0xFFF59E0B),
+                                modifier = Modifier.size(20.dp),
+                            )
+                            Text(
+                                text = "تلاش مجدد",
+                                style = MaterialTheme.typography.labelSmall.copy(fontSize = 8.sp, fontWeight = FontWeight.SemiBold),
+                                color = Color.White,
+                            )
+                        }
+                    }
                 }
             }
         }

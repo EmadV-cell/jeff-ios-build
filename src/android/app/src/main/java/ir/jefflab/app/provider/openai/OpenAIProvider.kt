@@ -2554,6 +2554,7 @@ class OpenAIProvider private constructor(
                         val toolResults = msg.contentParts.filterIsInstance<AgentContentPart.ToolResult>()
                         val textParts = msg.contentParts.filterIsInstance<AgentContentPart.Text>()
                         val imageParts = msg.contentParts.filterIsInstance<AgentContentPart.ImageData>()
+                        val fileParts = msg.contentParts.filterIsInstance<AgentContentPart.FileRef>()
 
                         // [T-android-parallel-toolresult-image-split] Every
                         // `tool` reply first, image carriers AFTER the whole run.
@@ -2653,8 +2654,9 @@ class OpenAIProvider private constructor(
                         // populated (which is always now). Mirrors iOS
                         // OpenAIAgentProvider.swift L732-738.
                         val hasImages = imageParts.isNotEmpty()
-                        if (hasImages || textParts.isNotEmpty()) {
-                            if (hasImages) {
+                        val hasFiles = fileParts.isNotEmpty()
+                        if (hasImages || hasFiles || textParts.isNotEmpty()) {
+                            if (hasImages || hasFiles) {
                                 val contentArray = JSONArray()
                                 // Walk contentParts in original order so the
                                 // [attached image: …] text caption that
@@ -2699,6 +2701,12 @@ class OpenAIProvider private constructor(
                                                         ?: "[Image attached but this model does not support vision input]")
                                                 })
                                             }
+                                        }
+                                        is AgentContentPart.FileRef -> {
+                                            contentArray.put(JSONObject().apply {
+                                                put("type", "file")
+                                                put("file", JSONObject().put("file_id", part.fileId))
+                                            })
                                         }
                                         else -> Unit  // ToolUse/ToolResult never appear on user role here
                                     }
@@ -3824,7 +3832,8 @@ class OpenAIProvider private constructor(
                         // convertMessagesResponsesAPI's image handling.
                         val textParts = msg.contentParts.filterIsInstance<AgentContentPart.Text>()
                         val imgParts = msg.contentParts.filterIsInstance<AgentContentPart.ImageData>()
-                        if (imgParts.isNotEmpty()) {
+                        val fileParts = msg.contentParts.filterIsInstance<AgentContentPart.FileRef>()
+                        if (imgParts.isNotEmpty() || fileParts.isNotEmpty()) {
                             val contentArray = JSONArray()
                             for (part in msg.contentParts) {
                                 when (part) {
@@ -3877,6 +3886,12 @@ class OpenAIProvider private constructor(
                                     // fixed here (content dropped with no error
                                     // and no log) is exactly what that produces,
                                     // so make it visible rather than silent.
+                                    is AgentContentPart.FileRef -> {
+                                        contentArray.put(JSONObject().apply {
+                                            put("type", "input_file")
+                                            put("file_id", part.fileId)
+                                        })
+                                    }
                                     is AgentContentPart.ToolUse,
                                     is AgentContentPart.ToolResult -> Unit
                                     else -> ir.jefflab.app.logging.AppLogger.error(

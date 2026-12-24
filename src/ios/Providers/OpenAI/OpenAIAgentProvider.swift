@@ -134,6 +134,19 @@ final class OpenAIAgentProvider: AgentProvider {
         let openAITools = convertToolsChatCompletions(tools)
 
         var allMessages = openAIMessages
+        if !JeffModeStore.currentIsDoMode {
+            allMessages = allMessages.compactMap { msg in
+                var copy = msg
+                let role = (copy["role"] as? String) ?? ""
+                if role == "tool" { return nil }
+                if copy["tool_calls"] != nil {
+                    copy.removeValue(forKey: "tool_calls")
+                    let contentStr = (copy["content"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+                    if contentStr.isEmpty { return nil }
+                }
+                return copy
+            }
+        }
         var toolsPayload = openAITools
 
         // DashScope Qwen cache control: inject cache_control breakpoints on
@@ -1170,6 +1183,7 @@ final class OpenAIAgentProvider: AgentProvider {
                 case .toolUse(let id, let name, _, _): return "tu:\(name):\(id)"
                 case .toolResult(let id, let name, _, _, _, _, _, _, _): return "tr:\(name):\(id)"
                 case .imageData(_, let mime, _): return "img:\(mime)"
+                case .fileRef(let fid, _, _, _, _): return "file:\(fid)"
                 }
             }.joined(separator: "|")
             if !shape.isEmpty {
@@ -1512,6 +1526,11 @@ final class OpenAIAgentProvider: AgentProvider {
                             // is configured; unchanged wording otherwise.
                             contentParts.append(["type": "text", "text": VisionGroupResolver.attachmentPlaceholder(linuxPath: linuxPath)])
                         }
+                    case .fileRef(let fileId, _, _, _, _):
+                        contentParts.append([
+                            "type": "file",
+                            "file": ["file_id": fileId],
+                        ])
                     default:
                         break
                     }
@@ -1943,6 +1962,11 @@ final class OpenAIAgentProvider: AgentProvider {
                         // convertMessagesChatCompletions.
                         contentParts.append(["type": "text", "text": VisionGroupResolver.attachmentPlaceholder(linuxPath: linuxPath)])
                     }
+                case .fileRef(let fileId, _, _, _, _):
+                    contentParts.append([
+                        "type": "file",
+                        "file": ["file_id": fileId],
+                    ])
                 default:
                     break
                 }
@@ -2181,6 +2205,15 @@ final class OpenAIAgentProvider: AgentProvider {
                             "content": content,
                         ])
                     }
+
+                case .fileRef(let fileId, _, _, _, _):
+                    flushImageCarriers()
+                    result.append([
+                        "role": msg.role == .user ? "user" : "assistant",
+                        "content": [
+                            ["type": "input_file", "file_id": fileId],
+                        ],
+                    ])
                 }
             }
             // The run closes at the message boundary too: a tool-result message

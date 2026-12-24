@@ -46,6 +46,10 @@ extension AIChatViewModel {
     }
 
     var baseSystemPrompt: String {
+        if !JeffModeStore.currentIsDoMode && helperConfig == nil {
+            let isFa = (Locale.preferredLanguages.first ?? "fa").lowercased().hasPrefix("fa")
+            return JeffModeManager.cleanChatSystemPrompt(isFa: isFa)
+        }
         // [T-soul-md] Layer 1 is rendered by SystemPromptBuilder, which
         // owns the "You are <name>, a capable AI assistant running on an
         // iOS device ..." identity sentence (parametric on SOUL.md's

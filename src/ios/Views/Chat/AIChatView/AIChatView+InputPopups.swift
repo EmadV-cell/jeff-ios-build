@@ -416,6 +416,7 @@ extension AIChatView {
             attachments: vm.attachments,
             loadingVideoCount: vm.loadingVideoCount,
             onRemove: { attachment in vm.removeAttachment(attachment) },
+            onRetry: { attachment in vm.retryAttachmentUpload(attachment) },
             onMove: { fromID, toID in
                 withAnimation(.easeInOut(duration: 0.2)) {
                     vm.moveAttachment(fromID: fromID, toID: toID)

@@ -748,10 +748,17 @@ struct InputAttachment: Identifiable {
     /// concurrent `loadTransferable` completes. Non-picker attachments are
     /// `.ready` by default so all existing construction sites are unchanged.
     var loadState: LoadState
+    var uploadState: UploadState
+    var uploadProgress: Double
+    var fileId: String?
+    var mimeType: String?
+    var fileSizeBytes: Int
+    var uploadError: String?
 
     enum Kind {
         case image      // JPEG/PNG/GIF/WebP
-        case video      // MP4/MOV/etc.
+        case video      // MP4/MOV/WebM/MKV
+        case audio      // MP3/WAV/M4A/OGG/AAC/FLAC
         case document   // PDF or other file
     }
 
@@ -761,12 +768,37 @@ struct InputAttachment: Identifiable {
         case failed
     }
 
-    init(id: UUID = UUID(), fileName: String, cacheURL: URL, kind: Kind, loadState: LoadState = .ready) {
+    enum UploadState: Equatable {
+        case none
+        case uploading
+        case uploaded
+        case failed
+    }
+
+    init(
+        id: UUID = UUID(),
+        fileName: String,
+        cacheURL: URL,
+        kind: Kind,
+        loadState: LoadState = .ready,
+        uploadState: UploadState = .none,
+        uploadProgress: Double = 0,
+        fileId: String? = nil,
+        mimeType: String? = nil,
+        fileSizeBytes: Int = 0,
+        uploadError: String? = nil
+    ) {
         self.id = id
         self.fileName = fileName
         self.cacheURL = cacheURL
         self.kind = kind
         self.loadState = loadState
+        self.uploadState = uploadState
+        self.uploadProgress = uploadProgress
+        self.fileId = fileId
+        self.mimeType = mimeType
+        self.fileSizeBytes = fileSizeBytes
+        self.uploadError = uploadError
     }
 
     /// A loading placeholder shown the instant photos are picked, before bytes

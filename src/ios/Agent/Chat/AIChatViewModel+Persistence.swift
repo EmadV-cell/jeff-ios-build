@@ -1659,6 +1659,8 @@ extension AIChatViewModel {
                 let ref = await Self.persistedUserImageRef(data: data, mimeType: mimeType, sessionId: sessionId, linuxPath: linuxPath,
                                                            store: store)
                 parts.append(.mediaRef(ref))
+            case .fileRef(_, let fileName, _, _, _):
+                parts.append(.text("[attached file: \(fileName)]"))
             }
         }
         return parts
@@ -2457,6 +2459,7 @@ extension AIChatViewModel {
                     case .toolUse(_, let name, _, _):     return "tool_use(\(name))"
                     case .toolResult(let id, _, _, _, _, _, _, _, _): return "tool_result(id=\(id.prefix(8)))"
                     case .imageData:                   return "imageData"
+                    case .fileRef(_, let fn, _, _, _): return "fileRef(\(fn))"
                     }
                 } ?? "(empty)"
                 return "[\(absoluteIdx)] role=\(m.role) dbId=\(m.dbMessageId?.prefix(8) ?? "nil") \(preview)"

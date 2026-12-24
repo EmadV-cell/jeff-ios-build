@@ -5238,6 +5238,9 @@ class ChatViewModel(
                     is AgentContentPart.ImageData -> {
                         append(role).append(" [image: ").append(part.mimeType).append("]\n")
                     }
+                    is AgentContentPart.FileRef -> {
+                        append(role).append(" [file: ").append(part.fileName).append("]\n")
+                    }
                 }
             }
         }
@@ -8052,8 +8055,7 @@ class ChatViewModel(
         val ext = file.extension.lowercase()
         val mime = android.webkit.MimeTypeMap.getSingleton().getMimeTypeFromExtension(ext)
             ?: "application/octet-stream"
-        val kind = if (mime.startsWith("image/")) InputAttachment.Kind.IMAGE
-                   else InputAttachment.Kind.DOCUMENT
+        val kind = ir.jefflab.app.jeff.JeffFileUploadClient.classifyKind(file.name, mime)
         // T185 fix: ChatScreen wipes the share-extension directory right
         // after this call returns (`SharedShareStore.cleanSharedFiles`),
         // so a `Uri.fromFile(<staged file>)` would dangle by the time the
@@ -9504,6 +9506,9 @@ class ChatViewModel(
         // is an argument, and so are its files. Before, the idle path took the
         // user's staged files into the background turn and cleared them.
         val promptAttachments = PromptAttachments.of(ownsComposer = !headless, own = headlessAttachments, composer = _attachments.value)
+        if (!headless && promptAttachments.any { it.uploadState == InputAttachment.UploadState.UPLOADING || it.uploadState == InputAttachment.UploadState.FAILED }) {
+            return SubmitOutcome.Rejected("attachment_upload_pending")
+        }
         // [T-android-paste-mediaref] `[Pasted#N]` markers are NOT expanded here
         // any more.
         //
@@ -9767,6 +9772,7 @@ class ChatViewModel(
             agentHistory.add(ChatAttachmentIngest.liveUserTurn(
                 modelBody, imageParts, prepared.imageUploadPaths, prepared.imageModelNotes,
                 prepared.attachedFilesXml, persistedUser.id, ::visionPlaceholderFor,
+                fileRefs = prepared.fileRefs,
             ))
 
             // Refresh OAuth token if needed before sending (mirrors iOS validAccessToken)
@@ -10481,6 +10487,9 @@ class ChatViewModel(
                     is AgentContentPart.ImageData -> {
                         imageTokens += BPETokenizer.countImageTokens(part.data)
                     }
+                    is AgentContentPart.FileRef -> {
+                        totalChars += part.fileName.length + 32
+                    }
                 }
             }
         }
@@ -10500,6 +10509,7 @@ class ChatViewModel(
                 (part.imageData?.let { BPETokenizer.countImageTokens(it) } ?: 0)
         }
         is AgentContentPart.ImageData -> BPETokenizer.countImageTokens(part.data)
+        is AgentContentPart.FileRef -> 64
     }
 
     /**
@@ -10773,7 +10783,7 @@ class ChatViewModel(
                         val synthId = "img${msgIdx}_$partIdx"
                         candidates.add(OffloadCandidate(msgIdx, partIdx, tokens, part.data.size, synthId, "image"))
                     }
-                    is AgentContentPart.Text -> Unit
+                    is AgentContentPart.Text, is AgentContentPart.FileRef -> Unit
                 }
             }
         }
@@ -10873,7 +10883,7 @@ class ChatViewModel(
                         ContextOffload.stub(candidateTokens, candidate.bytes, linuxPath),
                     )
                 }
-                is AgentContentPart.Text -> null
+                is AgentContentPart.Text, is AgentContentPart.FileRef -> null
             }
 
             if (newPart == null) continue
@@ -16241,6 +16251,11 @@ class ChatViewModel(
             chatRepository.appendMessage(sid, role, partsJson).id
         }
 
+    internal fun activeProviderInstanceIdOrNull(): String? = try {
+        val eid = _activeEntryId.value ?: return null
+        providerRepository.config.value.modelEntries.find { it.id == eid }?.providerInstanceId
+    } catch (_: Exception) { null }
+
     private fun buildSystemPrompt(): String? {
         // Cache-friendly layout: keep `base` byte-stable by stripping out anything
         // that varies per request, then append a "Runtime context" suffix at the
@@ -18948,6 +18963,7 @@ internal data class PreparedAttachments(
     val nonImageUris: List<Uri>,
     /** [T-android-image-downscale-parity] Parallel to [imageParts]; see downscaleNote. */
     val imageModelNotes: List<String?> = emptyList(),
+    val fileRefs: List<AgentContentPart.FileRef> = emptyList(),
 )
 
 /**
@@ -19064,8 +19080,9 @@ internal object ChatAttachmentIngest {
         note: String?,
         visionPlaceholderFor: (String?) -> String?,
     ) = with(parts) {
-        if (path != null) add(AgentContentPart.Text("[attached image: $path]"))
-        add(AgentContentPart.ImageData(part.data, part.mimeType, linuxPath = path, noVisionPlaceholder = visionPlaceholderFor(path)))
+        val isDo = ir.jefflab.app.jeff.JeffModeManager.isDoMode()
+        if (isDo && path != null) add(AgentContentPart.Text("[attached image: $path]"))
+        add(AgentContentPart.ImageData(part.data, part.mimeType, linuxPath = if (isDo) path else null, noVisionPlaceholder = if (isDo) visionPlaceholderFor(path) else null))
         if (note != null) add(AgentContentPart.Text(note))
     }
 
@@ -19077,13 +19094,17 @@ internal object ChatAttachmentIngest {
         attachedFilesXml: String?,
         dbMessageId: String,
         visionPlaceholderFor: (String?) -> String?,
+        fileRefs: List<AgentContentPart.FileRef> = emptyList(),
     ): LLMMessage {
             val userContentParts = mutableListOf<AgentContentPart>()
             if (modelBody.isNotEmpty()) userContentParts.add(AgentContentPart.Text(modelBody))
             imageParts.forEachIndexed { idx, part ->
                 addModelImage(userContentParts, part, imageUploadPaths.getOrNull(idx), imageModelNotes.getOrNull(idx), visionPlaceholderFor)
             }
-            attachedFilesXml?.let { userContentParts.add(AgentContentPart.Text(it)) }
+            userContentParts.addAll(fileRefs)
+            if (ir.jefflab.app.jeff.JeffModeManager.isDoMode()) {
+                attachedFilesXml?.let { userContentParts.add(AgentContentPart.Text(it)) }
+            }
 
             return LLMMessage(
                 role = LLMMessage.Role.USER,
@@ -19129,6 +19150,7 @@ internal object ChatAttachmentIngest {
         // [T-android-image-downscale-parity] One entry per imageParts entry: the
         // "downscaled from W×H" note, or null when the image was sent as-is.
         val imageModelNotes = mutableListOf<String?>()
+        val fileRefs = mutableListOf<AgentContentPart.FileRef>()
         // T132: also write the resized bytes into the session's iSH-bound
         // attachments dir (filesDir/jefflab-sessions/<sid>/attachments/uploads/),
         // which is mounted at /var/jeff/attachments/ inside iSH. This makes
@@ -19229,6 +19251,18 @@ internal object ChatAttachmentIngest {
             }
 
             val linuxPath = "/var/jeff/attachments/uploads/$safeName"
+            attachment.fileId?.takeIf { it.isNotBlank() }?.let { fid ->
+                val effMime = ir.jefflab.app.jeff.JeffFileUploadClient.inferMimeType(attachment.fileName, attachment.mimeType, attachment.kind)
+                fileRefs.add(
+                    AgentContentPart.FileRef(
+                        fileId = fid,
+                        fileName = attachment.fileName,
+                        mimeType = effMime,
+                        sizeBytes = if (attachment.fileSizeBytes > 0L) attachment.fileSizeBytes else dest.length(),
+                        linuxPath = if (ir.jefflab.app.jeff.JeffModeManager.isDoMode()) linuxPath else null,
+                    ),
+                )
+            }
             metas.add(UploadMeta(linuxPath = linuxPath, size = dest.length(), modifiedIso = nowStr))
         }
 
@@ -19269,7 +19303,7 @@ internal object ChatAttachmentIngest {
         // per attachment (image and non-image) that successfully landed in
         // the iSH uploads dir — gives the model a metadata-only inventory
         // it can resolve via shell tools when content is needed.
-        val xml = if (metas.isEmpty()) null else buildString {
+        val xml = if (!ir.jefflab.app.jeff.JeffModeManager.isDoMode() || metas.isEmpty()) null else buildString {
             append("<user-attached-files>\n")
             for (m in metas) {
                 val urlPath = m.linuxPath.removePrefix("/var/jeff/")
@@ -19296,6 +19330,7 @@ internal object ChatAttachmentIngest {
             imageModelNotes = imageModelNotes,
             attachedFilesXml = xml,
             nonImageUris = nonImageUris,
+            fileRefs = fileRefs,
         )
     }
 
@@ -20168,6 +20203,8 @@ internal object RequestContextBuilder {
                         val raw = part.input.toString()
                         Quad(raw.length, BPETokenizer.countTokens(raw), "tool_use", part.id)
                     }
+                    is AgentContentPart.FileRef ->
+                        Quad(part.fileName.length + 32, 64, "file_ref", part.fileId)
                 }
                 val finding = PayloadSizeAudit.audit(bytes, estTokens, window)
                 if (!finding.suspicious && !finding.dangerous) continue

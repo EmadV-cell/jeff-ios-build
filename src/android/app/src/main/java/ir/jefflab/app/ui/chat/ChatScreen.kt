@@ -1084,7 +1084,7 @@ fun ChatScreen(
                     // Videos are routed as DOCUMENT for now — vision pipeline only
                     // handles images today; videos still upload as raw files so
                     // tools that read them (e.g. ffmpeg) get the bytes.
-                    kind = if (isVideo) InputAttachment.Kind.DOCUMENT else InputAttachment.Kind.IMAGE,
+                    kind = if (isVideo) InputAttachment.Kind.VIDEO else InputAttachment.Kind.IMAGE,
                 ),
             )
         }
@@ -1217,7 +1217,7 @@ fun ChatScreen(
         for (uri in limited) {
             val fileName = getFileName(context, uri) ?: "file"
             val mimeType = context.contentResolver.getType(uri) ?: "application/octet-stream"
-            val kind = if (mimeType.startsWith("image/")) InputAttachment.Kind.IMAGE else InputAttachment.Kind.DOCUMENT
+            val kind = ir.jefflab.app.jeff.JeffFileUploadClient.classifyKind(fileName, mimeType)
             viewModel.addAttachment(
                 InputAttachment(fileName = fileName, uri = uri, mimeType = mimeType, kind = kind)
             )
@@ -6435,7 +6435,9 @@ fun ChatScreen(
                                         // hold a host file path, falling
                                         // back to the system viewer for
                                         // foreign content:// URIs.
-                                        if (attachment.isImage) {
+                                        if (attachment.uploadState == InputAttachment.UploadState.FAILED) {
+                                            viewModel.retryAttachmentUpload(attachment.id)
+                                        } else if (attachment.isImage) {
                                             // Collect every image chip in
                                             // the composer row so the user
                                             // can swipe through them.
@@ -7757,7 +7759,11 @@ fun ChatScreen(
                         } else {
                             // Streaming with content → Send-into-queue; Idle with content → Send.
                             // Idle without text or attachments → disabled.
-                            val canActivate = hasContent
+                            val uploadsBlocking = attachments.any {
+                                it.uploadState == InputAttachment.UploadState.UPLOADING ||
+                                    it.uploadState == InputAttachment.UploadState.FAILED
+                            }
+                            val canActivate = hasContent && !uploadsBlocking
                             // [T-send-longpress-return-mode] Extracted to
                             // ComposerSendButton so long-press can open the
                             // Return-key chooser — including on the grey

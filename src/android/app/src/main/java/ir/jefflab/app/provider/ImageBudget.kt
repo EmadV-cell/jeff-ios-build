@@ -706,6 +706,7 @@ object ImageBudget {
         messages.forEachIndexed { mi, msg ->
             msg.contentParts.forEachIndexed { pi, part ->
                 when (part) {
+                    is AgentContentPart.FileRef -> Unit
                     is AgentContentPart.ImageData -> {
                         images.add(
                             ImageRef(
@@ -768,6 +769,7 @@ object ImageBudget {
                 val placeholder = AgentContentPart.Text(ImageBudget.elidedImagePlaceholder(path))
                 val originalPart = newParts[ref.partIdx]
                 newParts[ref.partIdx] = when (originalPart) {
+                    is AgentContentPart.FileRef -> originalPart
                     is AgentContentPart.ImageData -> placeholder
                     is AgentContentPart.ToolResult -> originalPart.copy(
                         // Strip the bytes but keep the structural ToolResult

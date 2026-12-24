@@ -385,6 +385,9 @@ class GeminiProvider(
                         is AgentContentPart.ImageData -> {
                             parts.put(inlinePart(part.data, part.mimeType))
                         }
+                        is AgentContentPart.FileRef -> {
+                            parts.put(JSONObject().put("text", "[attached file: ${part.fileName}]"))
+                        }
                     }
                 }
             } else {

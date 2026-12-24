@@ -170,6 +170,7 @@ struct InputAttachmentGridView: View {
     let attachments: [InputAttachment]
     var loadingVideoCount: Int = 0
     let onRemove: (InputAttachment) -> Void
+    var onRetry: ((InputAttachment) -> Void)? = nil
     var onMove: ((_ fromID: UUID, _ toID: UUID) -> Void)?
 
     @State private var draggingID: UUID?
@@ -187,6 +188,8 @@ struct InputAttachmentGridView: View {
                     onRemove(attachment)
                 }, onPreview: {
                     previewTarget = AttachmentPreviewTarget(id: attachment.id)
+                }, onRetry: {
+                    onRetry?(attachment)
                 })
                 .opacity(draggingID == attachment.id ? 0.4 : 1)
                 .onDrag {
@@ -268,6 +271,7 @@ private struct AttachmentChip: View {
     /// [T-input-attachment-preview-index] Tap on a loaded chip; the grid
     /// presents the preview.
     let onPreview: () -> Void
+    var onRetry: (() -> Void)? = nil
     @State private var cachedImage: UIImage? = nil
 
     var body: some View {
@@ -295,8 +299,64 @@ private struct AttachmentChip: View {
                 fileChip
             }
         }
+        .overlay { uploadStatusOverlay }
         .onAppear { loadThumbnailIfNeeded() }
-        .onTapGesture { onPreview() }
+        .onTapGesture {
+            if attachment.uploadState == .failed {
+                onRetry?()
+            } else {
+                onPreview()
+            }
+        }
+    }
+
+    @ViewBuilder
+    private var uploadStatusOverlay: some View {
+        switch attachment.uploadState {
+        case .none:
+            EmptyView()
+        case .uploading:
+            ZStack {
+                RoundedRectangle(cornerRadius: 8)
+                    .fill(Color.black.opacity(0.58))
+                    .frame(width: 64, height: 64)
+                VStack(spacing: 3) {
+                    ProgressView(value: min(1.0, max(0.0, attachment.uploadProgress)))
+                        .progressViewStyle(.circular)
+                        .tint(.white)
+                        .scaleEffect(0.75)
+                    Text("\(Int((attachment.uploadProgress * 100).rounded()))%")
+                        .font(.system(size: 10, weight: .bold, design: .monospaced))
+                        .foregroundStyle(.white)
+                }
+            }
+            .allowsHitTesting(false)
+        case .uploaded:
+            ZStack(alignment: .bottomTrailing) {
+                Color.clear.frame(width: 64, height: 64)
+                Image(systemName: "checkmark.circle.fill")
+                    .font(.system(size: 14))
+                    .foregroundStyle(.green)
+                    .background(Circle().fill(Color.black.opacity(0.55)).frame(width: 12, height: 12))
+                    .padding(3)
+            }
+            .allowsHitTesting(false)
+        case .failed:
+            ZStack {
+                RoundedRectangle(cornerRadius: 8)
+                    .fill(Color.black.opacity(0.68))
+                    .frame(width: 64, height: 64)
+                VStack(spacing: 2) {
+                    Image(systemName: "arrow.clockwise.circle.fill")
+                        .font(.system(size: 18))
+                        .foregroundStyle(.orange)
+                    Text(JeffL10n.isPersian ? "تلاش مجدد" : "Retry")
+                        .font(.system(size: 9, weight: .semibold))
+                        .foregroundStyle(.white)
+                }
+            }
+            .allowsHitTesting(false)
+        }
     }
 
     /// [T-ios-photo-pick-placeholder] Loading placeholder shown while the picked
@@ -480,8 +540,8 @@ private struct AttachmentChip: View {
         if ["pdf", "doc", "docx", "pages"].contains(ext) { return "doc.richtext" }
         if ["txt", "log", "csv"].contains(ext) { return "doc.text" }
         if ["md", "markdown"].contains(ext) { return "doc.text" }
-        if ["mp4", "mov", "avi", "mkv"].contains(ext) { return "film" }
-        if ["mp3", "wav", "m4a", "aac"].contains(ext) { return "waveform" }
+        if ["mp4", "mov", "m4v", "webm", "avi", "mkv"].contains(ext) || attachment.kind == .video { return "film" }
+        if ["mp3", "wav", "m4a", "ogg", "aac", "flac"].contains(ext) || attachment.kind == .audio { return "waveform" }
         if ["zip", "tar", "gz", "7z"].contains(ext) { return "doc.zipper" }
         return "doc.fill"
     }
@@ -936,8 +996,8 @@ struct UserAttachmentList: View {
         if ["pdf", "doc", "docx", "pages"].contains(ext) { return "doc.richtext" }
         if ["txt", "log", "csv"].contains(ext) { return "doc.text" }
         if ["md", "markdown"].contains(ext) { return "doc.text" }
-        if ["mp4", "mov", "avi", "mkv"].contains(ext) { return "film" }
-        if ["mp3", "wav", "m4a", "aac"].contains(ext) { return "waveform" }
+        if ["mp4", "mov", "m4v", "webm", "avi", "mkv"].contains(ext) { return "film" }
+        if ["mp3", "wav", "m4a", "ogg", "aac", "flac"].contains(ext) { return "waveform" }
         if ["zip", "tar", "gz", "7z"].contains(ext) { return "doc.zipper" }
         return "doc.fill"
     }
@@ -998,6 +1058,8 @@ struct QueuedAttachmentPreview: View {
                         .opacity(0.7)
                 case .video:
                     placeholderTile(icon: "film", fileName: attachment.fileName)
+                case .audio:
+                    placeholderTile(icon: "waveform", fileName: attachment.fileName)
                 case .document:
                     placeholderTile(icon: "doc.fill", fileName: attachment.fileName)
                 }

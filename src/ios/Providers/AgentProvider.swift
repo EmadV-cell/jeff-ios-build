@@ -169,6 +169,8 @@ enum AgentContentPart: @unchecked Sendable {
     /// `linuxPath` — same semantics as above. Used for user attachments
     /// and read_image results that don't ride through .toolResult.
     case imageData(data: Data, mimeType: String, linuxPath: String? = nil)
+    /// Uploaded server file reference (`POST /v1/files`) for video/audio/PDF/docs.
+    case fileRef(fileId: String, fileName: String, mimeType: String, sizeBytes: Int, linuxPath: String? = nil)
 }
 
 /// Native reasoning payload captured from the provider response, used to

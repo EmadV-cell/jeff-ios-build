@@ -910,6 +910,8 @@ extension AIChatViewModel {
                         partSummaries.append("tool_result(\(name), id:\(id.prefix(20)), \(content.count)ch\(errTag)\(imgTag)): head=\"\(head)\(content.count > 200 ? "..." : "")\"" + (tail.isEmpty ? "" : " tail=\"...\(tail)\""))
                     case .imageData(_, let mime, _):
                         partSummaries.append("image(\(mime))")
+                    case .fileRef(let fid, let fn, _, _, _):
+                        partSummaries.append("file(\(fn),id:\(fid.prefix(10)))")
                     }
                 }
                 AgentRequestTrace.shared.step("agentHistory[\(i)]", detail: "\(msg.role.rawValue): \(partSummaries.joined(separator: " | "))")

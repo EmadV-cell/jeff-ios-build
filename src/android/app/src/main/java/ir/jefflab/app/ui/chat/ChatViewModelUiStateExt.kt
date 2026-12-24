@@ -123,9 +123,72 @@ internal fun ChatViewModel.dismissMemorySheet() {
 
 internal fun ChatViewModel.addAttachment(attachment: InputAttachment) {
     _attachments.value = _attachments.value + attachment
+    startJeffFileUploadIfNeeded(attachment)
+}
+
+internal fun ChatViewModel.updateAttachmentState(id: String, transform: (InputAttachment) -> InputAttachment) {
+    _attachments.value = _attachments.value.map { if (it.id == id) transform(it) else it }
+}
+
+internal fun ChatViewModel.startJeffFileUploadIfNeeded(attachment: InputAttachment) {
+    if (!ir.jefflab.app.jeff.JeffFileUploadClient.shouldUploadToJeffFiles(attachment.fileName, attachment.kind)) return
+    val ctx = this.context
+    if (ir.jefflab.app.jeff.JeffLabAuthManager.getUploadCredentialsIfAllowed(ctx) == null) return
+    val activeProvId = activeProviderInstanceIdOrNull()
+    if (activeProvId != null && activeProvId != ir.jefflab.app.jeff.JEFF_PROVIDER_ID) return
+    updateAttachmentState(attachment.id) {
+        it.copy(
+            uploadState = InputAttachment.UploadState.UPLOADING,
+            uploadProgress = 0.01f,
+            uploadError = null,
+            fileId = null,
+        )
+    }
+    viewModelScope.launch {
+        try {
+            val res = ir.jefflab.app.jeff.JeffFileUploadClient.upload(ctx, attachment) { prog ->
+                viewModelScope.launch {
+                    updateAttachmentState(attachment.id) { cur ->
+                        if (cur.uploadState == InputAttachment.UploadState.UPLOADING) cur.copy(uploadProgress = prog) else cur
+                    }
+                }
+            }
+            updateAttachmentState(attachment.id) { cur ->
+                cur.copy(
+                    uploadState = InputAttachment.UploadState.UPLOADED,
+                    uploadProgress = 1f,
+                    fileId = res.fileId,
+                    fileSizeBytes = if (res.bytes > 0L) res.bytes else cur.fileSizeBytes,
+                    uploadError = null,
+                )
+            }
+        } catch (_: CancellationException) {
+            // Cancelled by user removing chip or ViewModel clear
+        } catch (e: Exception) {
+            val msg = e.message ?: "خطا در آپلود فایل."
+            updateAttachmentState(attachment.id) { cur ->
+                cur.copy(
+                    uploadState = InputAttachment.UploadState.FAILED,
+                    uploadProgress = 0f,
+                    uploadError = msg,
+                )
+            }
+            android.widget.Toast.makeText(ctx, msg, android.widget.Toast.LENGTH_LONG).show()
+        }
+    }
+}
+
+internal fun ChatViewModel.retryAttachmentUpload(id: String) {
+    val att = _attachments.value.firstOrNull { it.id == id } ?: return
+    startJeffFileUploadIfNeeded(att)
 }
 
 internal fun ChatViewModel.removeAttachment(id: String) {
+    val existing = _attachments.value.firstOrNull { it.id == id }
+    ir.jefflab.app.jeff.JeffFileUploadClient.cancel(id)
+    existing?.fileId?.takeIf { it.isNotBlank() }?.let { fid ->
+        runCatching { ir.jefflab.app.jeff.JeffFileUploadClient.deleteRemoteFileAsync(this.context, fid) }
+    }
     _attachments.value = _attachments.value.filter { it.id != id }
 }
 

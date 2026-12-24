@@ -344,6 +344,12 @@ extension AIChatViewModel {
                 attachmentMetas.append(meta)
                 logger.info("📎[SEND-ASYNC]   saved \(safeName): \(fileSize) bytes → \(linuxPath)")
 
+                if let fid = attachment.fileId, !fid.isEmpty, attachment.kind != .image {
+                    let effMime = attachment.mimeType ?? JeffFileUploadClient.inferMimeType(fileName: attachment.fileName, kind: attachment.kind)
+                    userParts.append(.fileRef(fileId: fid, fileName: attachment.fileName, mimeType: effMime, sizeBytes: fileSize, linuxPath: JeffModeStore.currentIsDoMode ? linuxPath : nil))
+                    logger.info("📎[SEND-ASYNC]   attached uploaded file_id=\(fid) kind=\(String(describing: attachment.kind))")
+                    continue
+                }
                 // [T-ios-attachment-oom-bg-kill] Only IMAGES need the bytes in
                 // memory (for resize/compress/inline below). Non-image attachments
                 // are already persisted via the streaming copy above — never load
@@ -389,8 +395,10 @@ extension AIChatViewModel {
                             logger.warning("📎[SEND-ASYNC]   image \(i) dropped to placeholder — cumulative \(cumulativeImageBytes) + this \(compressedB64) (base64 of \(compressed.count) raw) > \(Self.kMessageImageMaxBytes) message budget")
                         } else {
                             let mime = inline.mimeType
-                            userParts.append(.text("[attached image: \(linuxPath)]"))
-                            userParts.append(.imageData(data: compressed, mimeType: mime, linuxPath: linuxPath))
+                            if JeffModeStore.currentIsDoMode {
+                                userParts.append(.text("[attached image: \(linuxPath)]"))
+                            }
+                            userParts.append(.imageData(data: compressed, mimeType: mime, linuxPath: JeffModeStore.currentIsDoMode ? linuxPath : nil))
                             inlinedImages += 1
                             cumulativeImageBytes += compressedB64
                             logger.info("📎[SEND-ASYNC]   image \(inlinedImages)/\(inlineBudget) inlined: orig=\(data.count) resized=\(resized.count) final=\(compressed.count) base64=\(compressedB64) cumulative=\(cumulativeImageBytes)/\(Self.kMessageImageMaxBytes) mime=\(mime) stillOversize=\(stillOversize)")
@@ -440,8 +448,8 @@ extension AIChatViewModel {
                 }
             }
 
-            // Build <user-attached-files> XML metadata for the model (no base64 data)
-            if !attachmentMetas.isEmpty {
+            // Build <user-attached-files> XML metadata ONLY in Do mode (prevents fake ffmpeg/shell behavior in Chat mode)
+            if JeffModeStore.currentIsDoMode, !attachmentMetas.isEmpty {
                 var xml = "<user-attached-files>\n"
                 for meta in attachmentMetas {
                     xml += "  <file path=\"\(meta.path)\" url=\"\(meta.jefflabURL)\" size=\"\(meta.size)\" modified=\"\(nowStr)\" />\n"
@@ -450,9 +458,9 @@ extension AIChatViewModel {
                 userParts.append(.text(xml))
             }
 
-            // Batch-reading tip when images were omitted
+            // Batch-reading tip ONLY in Do mode
             let totalImageAttachments = pendingAttachments.filter { $0.kind == .image }.count
-            if totalImageAttachments > inlinedImages {
+            if JeffModeStore.currentIsDoMode, totalImageAttachments > inlinedImages {
                 let omitted = totalImageAttachments - inlinedImages
                 userParts.append(.text(
                     "<system-reminder>Only \(inlinedImages) of \(totalImageAttachments) images are inlined above."

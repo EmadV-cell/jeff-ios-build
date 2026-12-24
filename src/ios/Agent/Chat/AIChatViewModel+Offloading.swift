@@ -431,6 +431,9 @@ extension AIChatViewModel {
                     imageTokens += it
                     msgImgTok += it
                     partKind = "img"
+                case .fileRef(_, let fn, _, _, _):
+                    partChars = fn.count
+                    partKind = "file"
                 }
                 msgChars += partChars
                 totalChars += partChars
@@ -738,7 +741,7 @@ extension AIChatViewModel {
                     }
                     candidates.append(OffloadCandidate(msgIdx: msgIdx, partIdx: partIdx, tokens: tokens, bytes: data.count, toolId: "img\(msgIdx)_\(partIdx)", toolName: "image", cacheKey: key))
 
-                case .text:
+                case .text, .fileRef:
                     continue
                 }
             }
@@ -828,7 +831,7 @@ extension AIChatViewModel {
                 let stub = "\(Self.offloadedStubPrefix) Image (~\(candidateTokens) tokens, \(candidate.bytes) bytes) saved to: \(linuxPath)\nUse file_read tool to retrieve if needed."
                 agentHistory[candidate.msgIdx].parts[candidate.partIdx] = .text(stub)
 
-            case .text:
+            case .text, .fileRef:
                 continue
             }
 

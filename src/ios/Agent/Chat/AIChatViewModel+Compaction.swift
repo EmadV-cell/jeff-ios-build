@@ -1519,6 +1519,8 @@ extension AIChatViewModel {
                     lines.append("[Result\(isError ? " ERROR" : "")] \(name): \(preview)")
                 case .imageData:
                     lines.append("[\(role)] [Image attached]")
+                case .fileRef(_, let fn, _, _, _):
+                    lines.append("[\(role)] [File attached: \(fn)]")
                 }
             }
         }

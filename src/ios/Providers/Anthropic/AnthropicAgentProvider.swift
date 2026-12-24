@@ -524,6 +524,8 @@ final class AnthropicAgentProvider: AgentProvider {
                     default: mediaType = .jpeg
                     }
                     return .image(.init(type: .base64, mediaType: mediaType, data: base64))
+                case .fileRef(_, let fileName, _, _, _):
+                    return .text("[attached file: \(fileName)]")
                 }
             }
             return MessageParameter.Message(role: role, content: .list(objects))

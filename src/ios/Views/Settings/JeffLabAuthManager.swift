@@ -145,6 +145,23 @@ final class JeffLabAuthManager: ObservableObject {
         JeffKeychain.load(account: "api_key")
     }
 
+    /// Strict allowlisted credentials for Jeff Lab `/v1/files` uploads.
+    /// Never returns credentials for non-HTTPS or non-jefflab.ir endpoints.
+    nonisolated static func uploadCredentialsIfAllowed() -> (baseUrl: String, apiKey: String)? {
+        let key = JeffKeychain.load(account: "api_key").trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !key.isEmpty else { return nil }
+        let rawBase = (UserDefaults.standard.string(forKey: "jeff_auth_api_base_url") ?? JEFF_API_BASE_URL)
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        let trimmed = rawBase.hasSuffix("/") ? String(rawBase.dropLast()) : rawBase
+        guard let url = URL(string: trimmed),
+              url.scheme?.lowercased() == "https",
+              let host = url.host?.lowercased(),
+              ["api.jefflab.ir", "jefflab.ir", "www.jefflab.ir"].contains(host) else {
+            return nil
+        }
+        return (trimmed, key)
+    }
+
     private func saveSessionToken(_ token: String) {
         let clean = token.trimmingCharacters(in: .whitespacesAndNewlines)
         if !clean.isEmpty {
@@ -1247,7 +1264,7 @@ struct JeffActiveSubscription: Equatable {
 public enum JeffModeStore {
     public static let defaultsKey = "jeff_chat_mode_v4"
     public static var currentWireValue: String {
-        UserDefaults.standard.string(forKey: defaultsKey) ?? "do"
+        UserDefaults.standard.string(forKey: defaultsKey) ?? "chat"
     }
     public static var currentIsDoMode: Bool {
         currentWireValue == "do"
@@ -1286,6 +1303,17 @@ final class JeffModeManager: ObservableObject {
 
     func toggle() {
         mode = isDoMode ? .chat : .doMode
+    }
+
+    nonisolated static func cleanChatSystemPrompt(isFa: Bool) -> String {
+        if isFa {
+            return "شما دستیار هوش مصنوعی Jeff هستید و اکنون در حالت گفتگو (Chat Mode) قرار دارید. "
+                + "در این حالت فقط ابزارهای ترمینال لینوکس، فایل‌های سیستم و مرورگر عامل غیرفعال هستند، اما قابلیت‌های داخلی مثل تحلیل فایل‌های پیوست‌شده (ویدیو، صوت، تصویر و سند)، ساخت/ویرایش تصویر، تولید پیام صوتی (ویس) و جستجوی وب کاملاً فعال‌اند. "
+                + "اگر کاربر لینک ویدیو یا یوتیوب خواست، لینک مستقیم را در پاسخ بیاور تا در برنامه پخش شود. پاسخ‌ها را طبیعی، روان و به زبان کاربر بنویس."
+        }
+        return "You are Jeff AI assistant in direct Chat Mode. "
+            + "Local Linux shell, workspace file, and agent browser tools are disabled in this mode, while built-in analysis of attached media (video, audio, images, documents), image creation/editing, voice/TTS audio generation, and web search remain active. "
+            + "Never mention shell commands, ffmpeg, apk add, or local /var/jeff paths. Reply naturally, accurately, and concisely in the user's language."
     }
 
     static func suggestedPrompts(for modelId: String, isDo: Bool, isFa: Bool) -> [(title: String, prompt: String, icon: String)] {

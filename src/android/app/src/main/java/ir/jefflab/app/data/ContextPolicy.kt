@@ -273,6 +273,7 @@ object ContextSizeMeter {
             estimateWireTokens(part.content) + estimateTokens(part.id) + PER_TOOL_RESULT_OVERHEAD +
                 (part.imageData?.let { imageTokens(it) } ?: 0)
         is AgentContentPart.ImageData -> imageTokens(part.data)
+        is AgentContentPart.FileRef -> 64
     }
 
     /**
@@ -328,6 +329,7 @@ object ContextSizeMeter {
                         .append(if (part.isOffloadedArgument) "o" else "")
                     is AgentContentPart.ToolResult -> append("|r").append(part.content.length).append('/').append(part.imageData?.size ?: 0)
                     is AgentContentPart.ImageData -> append("|i").append(part.data.size)
+                    is AgentContentPart.FileRef -> append("|f").append(part.fileId.length)
                 }
             }
             for (img in message.imageParts) append("|p").append(img.data.size)

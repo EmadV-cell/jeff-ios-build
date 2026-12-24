@@ -99,4 +99,13 @@ sealed class AgentContentPart {
             return result
         }
     }
+
+    /** Uploaded server file reference (`POST /v1/files`) for video/audio/PDF/docs. */
+    data class FileRef(
+        val fileId: String,
+        val fileName: String,
+        val mimeType: String,
+        val sizeBytes: Long,
+        val linuxPath: String? = null,
+    ) : AgentContentPart()
 }

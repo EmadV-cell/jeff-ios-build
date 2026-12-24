@@ -243,6 +243,8 @@ final class GeminiAgentProvider: AgentProvider {
                 case .imageData(let data, let mimeType, _):
                     let base64 = data.base64EncodedString()
                     parts.append(["inlineData": ["mimeType": mimeType, "data": base64]])
+                case .fileRef(_, let fileName, _, _, _):
+                    parts.append(["text": "[attached file: \(fileName)]"])
                 }
             }
 

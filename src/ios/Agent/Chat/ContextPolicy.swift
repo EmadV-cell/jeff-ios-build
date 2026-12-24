@@ -285,6 +285,8 @@ enum ContextSizeMeter {
             return total
         case .imageData(let data, _, _):
             return imageTokens(data)
+        case .fileRef:
+            return 64
         }
     }
 
@@ -332,6 +334,7 @@ enum ContextSizeMeter {
             case .toolUse(_, _, let input, let offloaded): shape += "|u\(input.count)/\(argumentFingerprint(input))\(offloaded ? "o" : "")"
             case .toolResult(_, _, let content, _, let img, _, _, _, _): shape += "|r\(content.utf8.count)/\(img?.count ?? 0)"
             case .imageData(let d, _, _): shape += "|i\(d.count)"
+            case .fileRef(let fid, _, _, _, _): shape += "|f\(fid.count)"
             }
         }
         let key = shape as NSString

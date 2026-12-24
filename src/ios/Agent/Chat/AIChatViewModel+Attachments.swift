@@ -503,7 +503,10 @@ extension AIChatViewModel {
             attachments[i].fileName = fileName
             attachments[i].cacheURL = destURL
             attachments[i].kind = .video
+            attachments[i].mimeType = JeffFileUploadClient.inferMimeType(fileName: fileName, kind: .video)
+            attachments[i].fileSizeBytes = Int((try? fm.attributesOfItem(atPath: destURL.path)[.size] as? Int) ?? 0)
             attachments[i].loadState = .ready
+            startJeffFileUploadIfNeeded(attachmentId: id)
         } catch {
             logger.error("Failed to cache picked video: \(error.localizedDescription)")
             markPlaceholderFailed(id: id)
@@ -517,9 +520,69 @@ extension AIChatViewModel {
         attachments[idx].loadState = .failed
     }
 
-    /// True while any attachment is still loading — used to gate the send button.
+    /// True while any attachment is still loading or uploading to `/v1/files`.
     var hasLoadingAttachments: Bool {
-        attachments.contains { $0.loadState == .loading }
+        attachments.contains { $0.loadState == .loading || $0.uploadState == .uploading }
+    }
+
+    var hasFailedAttachmentUploads: Bool {
+        attachments.contains { $0.uploadState == .failed }
+    }
+
+    func startJeffFileUploadIfNeeded(attachmentId: UUID) {
+        guard let idx = attachments.firstIndex(where: { $0.id == attachmentId }) else { return }
+        let att = attachments[idx]
+        guard att.loadState == .ready, att.kind != .image else { return }
+        guard JeffFileUploadClient.shouldUploadToJeffFiles(fileName: att.fileName, kind: att.kind) else { return }
+        guard (resolveCurrentEntry()?.providerInstanceId == JEFF_PROVIDER_ID && JeffLabAuthManager.uploadCredentialsIfAllowed() != nil) else { return }
+
+        let fileURL = att.cacheURL
+        let fileName = att.fileName
+        let kind = att.kind
+        attachments[idx].uploadState = .uploading
+        attachments[idx].uploadProgress = 0.01
+        attachments[idx].uploadError = nil
+        attachments[idx].fileId = nil
+
+        Task { [weak self] in
+            do {
+                let res = try await JeffFileUploadClient.shared.upload(
+                    attachmentId: attachmentId,
+                    fileURL: fileURL,
+                    fileName: fileName,
+                    kind: kind
+                ) { prog in
+                    Task { @MainActor [weak self] in
+                        guard let self, let i = self.attachments.firstIndex(where: { $0.id == attachmentId }),
+                              self.attachments[i].uploadState == .uploading else { return }
+                        self.attachments[i].uploadProgress = prog
+                    }
+                }
+                await MainActor.run { [weak self] in
+                    guard let self, let i = self.attachments.firstIndex(where: { $0.id == attachmentId }) else { return }
+                    self.attachments[i].uploadState = .uploaded
+                    self.attachments[i].uploadProgress = 1.0
+                    self.attachments[i].fileId = res.fileId
+                    if res.bytes > 0 { self.attachments[i].fileSizeBytes = res.bytes }
+                    self.attachments[i].uploadError = nil
+                }
+            } catch is CancellationError {
+                return
+            } catch {
+                await MainActor.run { [weak self] in
+                    guard let self, let i = self.attachments.firstIndex(where: { $0.id == attachmentId }) else { return }
+                    let msg = error.localizedDescription
+                    self.attachments[i].uploadState = .failed
+                    self.attachments[i].uploadProgress = 0
+                    self.attachments[i].uploadError = msg
+                    self.errorMessage = msg
+                }
+            }
+        }
+    }
+
+    func retryAttachmentUpload(_ attachment: InputAttachment) {
+        startJeffFileUploadIfNeeded(attachmentId: attachment.id)
     }
 
     /// Save a file picked via document picker to Caches and add as attachment.
@@ -552,18 +615,25 @@ extension AIChatViewModel {
             let kind: InputAttachment.Kind
             let ext = sourceURL.pathExtension.lowercased()
             let imageExts = ["jpg", "jpeg", "png", "gif", "webp", "heic", "heif", "bmp", "tiff"]
-            let videoExts = ["mp4", "mov", "m4v", "avi", "mkv"]
+            let videoExts = ["mp4", "mov", "m4v", "webm", "avi", "mkv"]
+            let audioExts = ["mp3", "wav", "m4a", "ogg", "aac", "flac"]
             let contentType = try? destURL.resourceValues(forKeys: [.contentTypeKey]).contentType
             if contentType?.conforms(to: .image) == true || imageExts.contains(ext) {
                 kind = .image
-            } else if contentType?.conforms(to: .movie) == true || videoExts.contains(ext) {
+            } else if contentType?.conforms(to: .movie) == true || contentType?.conforms(to: .video) == true || videoExts.contains(ext) {
                 kind = .video
+            } else if contentType?.conforms(to: .audio) == true || audioExts.contains(ext) {
+                kind = .audio
             } else if Self.detectImageType(atFileURL: destURL) != nil {
                 kind = .image
             } else {
                 kind = .document
             }
-            attachments.append(InputAttachment(fileName: fileName, cacheURL: destURL, kind: kind))
+            let newId = UUID()
+            let fsz = Int((try? fm.attributesOfItem(atPath: destURL.path)[.size] as? Int) ?? 0)
+            let mime = JeffFileUploadClient.inferMimeType(fileName: fileName, kind: kind)
+            attachments.append(InputAttachment(id: newId, fileName: fileName, cacheURL: destURL, kind: kind, mimeType: mime, fileSizeBytes: fsz))
+            startJeffFileUploadIfNeeded(attachmentId: newId)
         } catch {
             logger.error("Failed to cache file attachment: \(error.localizedDescription)")
         }
@@ -586,8 +656,10 @@ extension AIChatViewModel {
 
         if ["jpg", "jpeg", "png", "gif", "webp", "heic"].contains(ext) {
             kind = .image
-        } else if ["mp4", "mov", "m4v", "avi", "mkv"].contains(ext) {
+        } else if ["mp4", "mov", "m4v", "webm", "avi", "mkv"].contains(ext) {
             kind = .video
+        } else if ["mp3", "wav", "m4a", "ogg", "aac", "flac"].contains(ext) {
+            kind = .audio
         } else if let detected = Self.detectImageType(from: data) {
             // No recognised extension — sniff magic bytes
             kind = .image
@@ -606,7 +678,10 @@ extension AIChatViewModel {
         let url = dir.appendingPathComponent(safeName)
         do {
             try data.write(to: url)
-            attachments.append(InputAttachment(fileName: resolvedName, cacheURL: url, kind: kind))
+            let newId = UUID()
+            let mime = JeffFileUploadClient.inferMimeType(fileName: resolvedName, kind: kind)
+            attachments.append(InputAttachment(id: newId, fileName: resolvedName, cacheURL: url, kind: kind, mimeType: mime, fileSizeBytes: data.count))
+            startJeffFileUploadIfNeeded(attachmentId: newId)
         } catch {
             logger.error("Failed to cache data attachment: \(error.localizedDescription)")
         }
@@ -650,6 +725,10 @@ extension AIChatViewModel {
     }
 
     func removeAttachment(_ attachment: InputAttachment) {
+        JeffFileUploadClient.shared.cancel(attachmentId: attachment.id)
+        if let fid = attachment.fileId, !fid.isEmpty {
+            JeffFileUploadClient.shared.deleteRemoteFile(fileId: fid)
+        }
         try? FileManager.default.removeItem(at: attachment.cacheURL)
         attachments.removeAll { $0.id == attachment.id }
     }
@@ -749,6 +828,11 @@ extension AIChatViewModel {
             metas.append(meta)
             logger.info("📎[QUEUE-DRAIN]   saved \(safeName): \(fileSize) bytes → \(linuxPath)")
 
+            if let fid = attachment.fileId, !fid.isEmpty, attachment.kind != .image {
+                let effMime = attachment.mimeType ?? JeffFileUploadClient.inferMimeType(fileName: attachment.fileName, kind: attachment.kind)
+                parts.append(.fileRef(fileId: fid, fileName: attachment.fileName, mimeType: effMime, sizeBytes: fileSize, linuxPath: JeffModeStore.currentIsDoMode ? linuxPath : nil))
+                continue
+            }
             // [T-ios-attachment-oom-bg-kill] Only IMAGES need bytes in memory
             // (resize/inline). Non-image attachments are already persisted above.
             guard attachment.kind == .image else { continue }
@@ -765,8 +849,10 @@ extension AIChatViewModel {
                     let inline = Self.inlineAttachmentImage(data, ext: ext, route: .queue)
                     let resized = inline.final
                     let mime = inline.mimeType
-                    parts.append(.text("[attached image: \(linuxPath)]"))
-                    parts.append(.imageData(data: resized, mimeType: mime, linuxPath: linuxPath))
+                    if JeffModeStore.currentIsDoMode {
+                        parts.append(.text("[attached image: \(linuxPath)]"))
+                    }
+                    parts.append(.imageData(data: resized, mimeType: mime, linuxPath: JeffModeStore.currentIsDoMode ? linuxPath : nil))
                     inlinedImages += 1
                     logger.info("📎[QUEUE-DRAIN]   image \(inlinedImages)/\(inlineBudget) inlined for inference: \(resized.count) bytes, mime=\(mime)")
                 } else {
@@ -777,8 +863,8 @@ extension AIChatViewModel {
             }
         }
 
-        // Build <user-attached-files> XML block
-        if !metas.isEmpty {
+        // Build <user-attached-files> XML block ONLY in Do mode (Linux tools active)
+        if JeffModeStore.currentIsDoMode, !metas.isEmpty {
             var xml = "<user-attached-files>\n"
             for meta in metas {
                 xml += "  <file path=\"\(meta.path)\" url=\"\(meta.jefflabURL)\" size=\"\(meta.size)\" modified=\"\(nowStr)\" />\n"
@@ -787,9 +873,9 @@ extension AIChatViewModel {
             parts.append(.text(xml))
         }
 
-        // When some images were omitted, add a tip so the model knows to batch-read
+        // When some images were omitted, add a tip ONLY in Do mode
         let totalImageAttachments = attachments.filter { $0.kind == .image }.count
-        if totalImageAttachments > inlinedImages {
+        if JeffModeStore.currentIsDoMode, totalImageAttachments > inlinedImages {
             let omitted = totalImageAttachments - inlinedImages
             parts.append(.text(
                 "<system-reminder>Only \(inlinedImages) of \(totalImageAttachments) images are inlined above."

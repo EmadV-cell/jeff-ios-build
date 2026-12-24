@@ -720,6 +720,12 @@ class AnthropicProvider(
                             // ImageData). Composer already capped fresh sends.
                             contentArray.put(imageBlock(part.data, part.mimeType))
                         }
+                        is AgentContentPart.FileRef -> {
+                            contentArray.put(JSONObject().apply {
+                                put("type", "text")
+                                put("text", "[attached file: ${part.fileName}]")
+                            })
+                        }
                     }
                 }
                 obj.put("content", contentArray)
