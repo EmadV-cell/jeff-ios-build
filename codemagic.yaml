@@ -6,7 +6,7 @@ workflows:
     environment:
       xcode: 26.6
       vars:
-        GOTOOLCHAIN: auto
+        GOTOOLCHAIN: go1.25.5
     cache:
       cache_paths:
       - deps/lame-build
