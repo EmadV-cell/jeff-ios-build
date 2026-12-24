@@ -165,7 +165,9 @@ internal fun ChatViewModel.startJeffFileUploadIfNeeded(attachment: InputAttachme
         } catch (_: CancellationException) {
             // Cancelled by user removing chip or ViewModel clear
         } catch (e: Exception) {
-            val msg = e.message ?: "خطا در آپلود فایل."
+            val rawMsg = e.message.orEmpty()
+            val info = ir.jefflab.app.ui.jeff.JeffErrorPresenter.present(ctx, rawMsg)
+            val msg = info.message
             updateAttachmentState(attachment.id) { cur ->
                 cur.copy(
                     uploadState = InputAttachment.UploadState.FAILED,

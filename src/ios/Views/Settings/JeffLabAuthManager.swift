@@ -148,6 +148,34 @@ final class JeffLabAuthManager: ObservableObject {
 
     /// Strict allowlisted credentials for Jeff Lab `/v1/files` uploads.
     /// Never returns credentials for non-HTTPS or non-jefflab.ir endpoints.
+    nonisolated static func isJeffURL(_ urlString: String?) -> Bool {
+        guard let raw = urlString?.trimmingCharacters(in: .whitespacesAndNewlines), !raw.isEmpty,
+              let url = URL(string: raw),
+              let host = url.host?.lowercased() else { return false }
+        return ["api.jefflab.ir", "jefflab.ir", "www.jefflab.ir"].contains(host)
+    }
+
+    nonisolated static func preferredAcceptLanguage() -> String {
+        let code = JeffI18n.langCode.trimmingCharacters(in: .whitespacesAndNewlines)
+        return code.isEmpty ? "en" : code
+    }
+
+    private var lastExpiryHandledAt: Date = .distantPast
+
+    func handleSessionExpired(reason: String? = nil) {
+        guard authenticated || hasSavedSession else { return }
+        let now = Date()
+        guard now.timeIntervalSince(lastExpiryHandledAt) >= 3.0 else { return }
+        lastExpiryHandledAt = now
+        clearLocalSessionAndProviders()
+        let clean = reason?.trimmingCharacters(in: .whitespacesAndNewlines)
+        if let clean, !clean.isEmpty, !clean.lowercased().hasPrefix("http ") {
+            lastError = clean
+        } else {
+            lastError = JeffI18n.t("err_auth")
+        }
+    }
+
     nonisolated static func uploadCredentialsIfAllowed() -> (baseUrl: String, apiKey: String)? {
         let key = JeffKeychain.load(account: "api_key").trimmingCharacters(in: .whitespacesAndNewlines)
         guard !key.isEmpty else { return nil }
@@ -865,20 +893,12 @@ final class JeffLabAuthManager: ObservableObject {
     }
 
     static func isInsufficientCreditError(_ raw: String) -> Bool {
-        let msg = raw.trimmingCharacters(in: .whitespacesAndNewlines)
-        if msg.isEmpty { return false }
-        let lower = msg.lowercased()
-        if lower.contains("insufficient_quota") || lower.contains("insufficient") || lower.contains("402")
-            || lower.contains("payment required") || lower.contains("topup") || lower.contains("top up") {
-            return true
-        }
-        if msg.contains("اعتبار") || msg.contains("کیف پول") || msg.contains("شارژ") {
-            return true
-        }
-        if msg.contains("موجودی") && (msg.contains("کافی") || msg.contains("پایان") || msg.contains("تمام")) {
-            return true
-        }
-        return false
+        let info = JeffErrorPresenter.present(raw)
+        if info.kind == .insufficientQuota || info.kind == .planLimit { return true }
+        let lower = raw.lowercased()
+        return lower.contains("insufficient_quota") || lower.contains("upgrade_required")
+            || lower.contains("plan_restricted") || lower.contains("payment required")
+            || lower.contains("topup") || lower.contains("top up")
     }
 
     func fetchUsageChart(range: String = "30d", lang: String = "en") async -> Result<JeffUsageChartData, JeffAuthError> {
@@ -1690,6 +1710,7 @@ final class JeffFileUploadClient: NSObject, URLSessionTaskDelegate, URLSessionDa
         req.setValue("Bearer \(creds.apiKey)", forHTTPHeaderField: "Authorization")
         req.setValue("multipart/form-data; boundary=\(boundary)", forHTTPHeaderField: "Content-Type")
         req.setValue("application/json", forHTTPHeaderField: "Accept")
+        req.setValue(JeffLabAuthManager.preferredAcceptLanguage(), forHTTPHeaderField: "Accept-Language")
         req.setValue(JeffLabUserAgent.default, forHTTPHeaderField: "User-Agent")
 
         return try await withTaskCancellationHandler {
@@ -1800,20 +1821,30 @@ final class JeffFileUploadClient: NSObject, URLSessionTaskDelegate, URLSessionDa
             cont.resume(returning: JeffUploadedFileResult(fileId: rawId, bytes: bytes, filename: fn))
         } else {
             let errObj = jsonObj?["error"] as? [String: Any]
-            let serverMsg = (errObj?["message"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines)
+            let serverMsg = (errObj?["message"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+            let errCode = (errObj?["code"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+            if status == 401 || errCode.lowercased() == "invalid_api_key" {
+                let reasonText = serverMsg.isEmpty ? nil : serverMsg
+                Task { @MainActor in
+                    JeffLabAuthManager.shared.handleSessionExpired(reason: reasonText)
+                }
+            }
             let fallback: String = {
                 switch status {
-                case 401: return JeffL10n.isPersian ? "احراز هویت نامعتبر است. دوباره وارد شوید." : "Unauthorized. Please sign in again."
-                case 402: return JeffL10n.isPersian ? "اعتبار حساب شما کافی نیست." : "Insufficient credit."
-                case 403: return JeffL10n.isPersian ? "این قابلیت در پلن فعلی شما فعال نیست." : "This feature requires a higher plan."
-                case 413: return JeffL10n.isPersian ? "حجم فایل بیش از سقف مجاز است." : "File exceeds the maximum allowed size."
-                case 415: return JeffL10n.isPersian ? "فرمت فایل پشتیبانی نمی‌شود." : "Unsupported file format."
-                case 429: return JeffL10n.isPersian ? "تعداد درخواست‌ها بیش از سقف مجاز است." : "Rate limit reached. Try again soon."
-                case 507: return JeffL10n.isPersian ? "فضای ذخیره سرور موقتاً پر است." : "Server storage temporarily full."
+                case 401: return JeffErrorPresenter.fallbackMessage(for: .auth)
+                case 402: return JeffErrorPresenter.fallbackMessage(for: .insufficientQuota)
+                case 403: return JeffErrorPresenter.fallbackMessage(for: .planLimit)
+                case 413: return JeffErrorPresenter.fallbackMessage(for: .fileTooLarge)
+                case 415: return JeffErrorPresenter.fallbackMessage(for: .unsupportedMedia)
+                case 429: return JeffErrorPresenter.fallbackMessage(for: .rateLimit)
+                case 507: return JeffErrorPresenter.fallbackMessage(for: .storageFull)
+                case 502, 503: return JeffErrorPresenter.fallbackMessage(for: .server)
                 default: return JeffL10n.isPersian ? "آپلود فایل ناموفق بود (کد \(status))." : "File upload failed (HTTP \(status))."
                 }
             }()
-            cont.resume(throwing: JeffFileUploadError.serverError(status, (serverMsg?.isEmpty == false ? serverMsg! : fallback)))
+            let bodyMsg = serverMsg.isEmpty ? fallback : serverMsg
+            let tagged = JeffErrorPresenter.encode(status: status, code: errCode, message: bodyMsg)
+            cont.resume(throwing: JeffFileUploadError.serverError(status, tagged))
         }
     }
 }

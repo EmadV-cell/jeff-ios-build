@@ -121,6 +121,7 @@ object JeffLabAuthManager {
     private var prefsCache: SharedPreferences? = null
 
     private fun prefs(context: Context): SharedPreferences {
+        cachedAppContext = context.applicationContext
         prefsCache?.let { return it }
         return synchronized(this) {
             prefsCache?.let { return it }
@@ -213,7 +214,51 @@ object JeffLabAuthManager {
      * Strict allowlisted credentials for Jeff Lab `/v1/files` uploads.
      * Never exposes the Bearer token for non-HTTPS or non-jefflab.ir hosts.
      */
+    @Volatile private var cachedAppContext: Context? = null
+    private val lastExpiryHandledAtMs = java.util.concurrent.atomic.AtomicLong(0L)
+
+    fun rememberAppContext(context: Context) {
+        cachedAppContext = context.applicationContext
+    }
+
+    fun isJeffUrl(rawUrl: String?): Boolean {
+        val s = rawUrl?.trim().orEmpty()
+        if (s.isEmpty()) return false
+        val uri = runCatching { Uri.parse(s) }.getOrNull() ?: return false
+        val host = uri.host?.lowercase(Locale.ROOT).orEmpty()
+        return host == "api.jefflab.ir" || host == "jefflab.ir" || host == "www.jefflab.ir"
+    }
+
+    fun preferredLangHeader(context: Context? = cachedAppContext): String {
+        val ctx = context ?: return Locale.getDefault().language.lowercase(Locale.ROOT).ifBlank { "en" }
+        val loc = ctx.resources.configuration.locales[0] ?: Locale.getDefault()
+        return loc.language.lowercase(Locale.ROOT).ifBlank { "en" }
+    }
+
+    fun handleSessionExpired(context: Context? = null, reason: String? = null) {
+        val ctx = (context?.applicationContext ?: cachedAppContext) ?: return
+        val cur = _state.value
+        if (!cur.authenticated && !cur.hasSavedSession) return
+        val now = System.currentTimeMillis()
+        val prev = lastExpiryHandledAtMs.get()
+        if (now - prev < 3_000L) return
+        if (!lastExpiryHandledAtMs.compareAndSet(prev, now)) return
+        runCatching { prefs(ctx).edit().clear().apply() }
+        val cleanReason = reason?.trim()?.takeIf { it.isNotEmpty() && !it.startsWith("HTTP ", ignoreCase = true) }
+        _state.value = JeffAuthState(
+            initialized = true,
+            hasSavedSession = false,
+            loading = false,
+            authenticated = false,
+            isBanned = false,
+            startupErrorType = JeffNetworkErrorType.NONE,
+            startupErrorMessage = null,
+            lastError = cleanReason,
+        )
+    }
+
     fun getUploadCredentialsIfAllowed(context: Context): Pair<String, String>? {
+        rememberAppContext(context)
         val key = getStoredApiKey(context)
         if (key.isBlank()) return null
         val rawBase = prefs(context).getString(KEY_API_BASE, JEFF_API_BASE_URL)

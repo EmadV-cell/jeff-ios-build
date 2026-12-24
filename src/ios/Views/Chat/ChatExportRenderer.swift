@@ -219,7 +219,7 @@ struct ChatShareCellContent: View {
                     .padding(.horizontal, 16)
             }
         case .note:
-            Label(message.error ?? "", systemImage: "exclamationmark.triangle")
+            Label(JeffErrorPresenter.cleanMessage(message.error ?? ""), systemImage: "exclamationmark.triangle")
                 .font(.footnote)
                 .foregroundStyle(.red)
                 .frame(maxWidth: .infinity, alignment: .leading)

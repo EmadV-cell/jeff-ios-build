@@ -134,6 +134,8 @@ import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.RadioButtonChecked
 import androidx.compose.material.icons.filled.RadioButtonUnchecked
 import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.Lock
+import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import ir.jefflab.app.BuildConfig
@@ -603,9 +605,27 @@ internal fun BoundsTrackedBlock(
 internal fun InlineErrorBanner(error: String, onRetry: (() -> Unit)? = null) {
     val context = LocalContext.current
     val clipboard = LocalClipboardManager.current
-    val (kind, cleanMsg) = ir.jefflab.app.ui.jeff.JeffErrorPresenter.classify(context, error)
-    val isLimit = kind == ir.jefflab.app.ui.jeff.JeffErrorKind.PLAN_LIMIT
-    val accent = if (isLimit) Color(0xFFF5B85D) else Color(0xFFFF453A)
+    val info = ir.jefflab.app.ui.jeff.JeffErrorPresenter.present(context, error)
+    val kind = info.kind
+    val isUpgrade = kind == ir.jefflab.app.ui.jeff.JeffErrorKind.PLAN_LIMIT
+    val isQuota = kind == ir.jefflab.app.ui.jeff.JeffErrorKind.INSUFFICIENT_QUOTA
+    val isAuth = kind == ir.jefflab.app.ui.jeff.JeffErrorKind.AUTH
+    val isWarning = kind == ir.jefflab.app.ui.jeff.JeffErrorKind.RATE_LIMIT ||
+        kind == ir.jefflab.app.ui.jeff.JeffErrorKind.FILE_TOO_LARGE ||
+        kind == ir.jefflab.app.ui.jeff.JeffErrorKind.UNSUPPORTED_MEDIA ||
+        kind == ir.jefflab.app.ui.jeff.JeffErrorKind.STORAGE_FULL
+    val accent = when {
+        isUpgrade || isQuota || kind == ir.jefflab.app.ui.jeff.JeffErrorKind.RATE_LIMIT -> Color(0xFFF5B85D)
+        isWarning -> Color(0xFFFF9F0A)
+        else -> Color(0xFFFF453A)
+    }
+    val icon = when {
+        isUpgrade -> Icons.Outlined.AutoAwesome
+        isQuota -> Icons.Outlined.AccountBalanceWallet
+        isAuth -> Icons.Default.Lock
+        isWarning -> Icons.Default.Warning
+        else -> Icons.Default.Error
+    }
     var showSubDialog by remember { mutableStateOf(false) }
 
     if (showSubDialog) {
@@ -625,32 +645,41 @@ internal fun InlineErrorBanner(error: String, onRetry: (() -> Unit)? = null) {
                 .padding(top = 6.dp)
                 .clip(RoundedCornerShape(14.dp))
                 .background(accent.copy(alpha = 0.11f))
-                .border(1.dp, accent.copy(alpha = 0.28f), RoundedCornerShape(14.dp))
+                .border(1.dp, accent.copy(alpha = 0.30f), RoundedCornerShape(14.dp))
                 .combinedClickable(
                     onClick = {},
-                    onLongClick = { clipboard.setText(androidx.compose.ui.text.AnnotatedString(error)) },
+                    onLongClick = { clipboard.setText(androidx.compose.ui.text.AnnotatedString(info.copyText)) },
                 )
                 .padding(horizontal = 12.dp, vertical = 10.dp),
-            verticalArrangement = Arrangement.spacedBy(9.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.Top) {
                 Icon(
-                    imageVector = if (isLimit) Icons.Outlined.AutoAwesome else Icons.Default.Error,
+                    imageVector = icon,
                     contentDescription = null,
                     tint = accent,
-                    modifier = Modifier.size(16.dp).padding(top = 1.dp),
+                    modifier = Modifier.size(17.dp).padding(top = 2.dp),
                 )
                 Spacer(modifier = Modifier.width(8.dp))
-                Text(
-                    text = cleanMsg,
-                    color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.92f),
-                    fontSize = 12.5.sp,
-                    lineHeight = 18.sp,
-                    modifier = Modifier.weight(1f),
-                )
+                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Text(
+                        text = info.title,
+                        color = accent,
+                        fontSize = 12.5.sp,
+                        fontWeight = FontWeight.Bold,
+                        lineHeight = 17.sp,
+                    )
+                    Text(
+                        text = info.message,
+                        color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.92f),
+                        fontSize = 12.5.sp,
+                        lineHeight = 18.sp,
+                    )
+                }
             }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                if (isLimit) {
+                if (isUpgrade || isQuota) {
+                    val ctaKey = if (isQuota) "add_credits" else "upgrade"
                     Row(
                         modifier = Modifier
                             .clip(RoundedCornerShape(50))
@@ -659,17 +688,43 @@ internal fun InlineErrorBanner(error: String, onRetry: (() -> Unit)? = null) {
                             .padding(horizontal = 14.dp, vertical = 6.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        Icon(Icons.Default.ArrowUpward, contentDescription = null, tint = Color(0xFF0B121A), modifier = Modifier.size(13.dp))
+                        Icon(
+                            if (isQuota) Icons.Outlined.AccountBalanceWallet else Icons.Default.ArrowUpward,
+                            contentDescription = null,
+                            tint = Color(0xFF0B121A),
+                            modifier = Modifier.size(13.dp),
+                        )
                         Spacer(modifier = Modifier.width(5.dp))
                         Text(
-                            text = ir.jefflab.app.ui.jeff.JeffI18n.t(context, "upgrade"),
+                            text = ir.jefflab.app.ui.jeff.JeffI18n.t(context, ctaKey),
                             color = Color(0xFF0B121A),
                             fontSize = 12.sp,
                             fontWeight = FontWeight.Bold,
                         )
                     }
                 }
-                if (onRetry != null) {
+                if (isAuth) {
+                    Row(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(50))
+                            .background(accent)
+                            .clickable {
+                                ir.jefflab.app.jeff.JeffLabAuthManager.handleSessionExpired(context, info.message)
+                            }
+                            .padding(horizontal = 14.dp, vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Icon(Icons.Default.Lock, contentDescription = null, tint = Color.White, modifier = Modifier.size(13.dp))
+                        Spacer(modifier = Modifier.width(5.dp))
+                        Text(
+                            text = ir.jefflab.app.ui.jeff.JeffI18n.t(context, "sign_in_again"),
+                            color = Color.White,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Bold,
+                        )
+                    }
+                }
+                if (onRetry != null && !isAuth) {
                     Row(
                         modifier = Modifier
                             .clip(RoundedCornerShape(50))

@@ -444,53 +444,377 @@ enum JeffModelMeta {
 
 enum JeffErrorKind {
     case planLimit
+    case insufficientQuota
+    case fileTooLarge
+    case unsupportedMedia
     case rateLimit
+    case storageFull
     case network
     case auth
     case server
     case generic
 }
 
+struct JeffErrorInfo {
+    let kind: JeffErrorKind
+    let title: String
+    let message: String
+    let copyText: String
+    let statusCode: Int?
+    let errorCode: String?
+}
+
 enum JeffErrorPresenter {
-    static func classify(_ raw: String?) -> (kind: JeffErrorKind, message: String) {
-        let msg = (raw ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
-        let lower = msg.lowercased()
-        if lower.contains("402") || lower.contains("insufficient") || lower.contains("payment required")
-            || lower.contains("quota") || lower.contains("topup") || lower.contains("top up")
-            || lower.contains("cap reached") || lower.contains("plan limit")
-            || msg.contains("اعتبار") || msg.contains("کیف پول") || msg.contains("شارژ")
-            || (msg.contains("موجودی") && (msg.contains("کافی") || msg.contains("پایان") || msg.contains("تمام")))
-            || (msg.contains("سقف") && msg.contains("سهمیه")) {
-            return (.planLimit, JeffI18n.t("err_limit"))
+    private static let tagRegex = try? NSRegularExpression(pattern: "\\[\\[JERR:(\\d*)\\|([A-Za-z0-9_.\\-]*)\\]\\]")
+    private static let timeRegex = try? NSRegularExpression(pattern: "([0-9۰-۹٠-٩]{1,2}:[0-9۰-۹٠-٩]{2})")
+    private static let httpPrefixRegex = try? NSRegularExpression(pattern: "^HTTP\\s+\\d{3}\\s*:\\s*", options: [.caseInsensitive])
+    private static let wrapperPrefixRegex = try? NSRegularExpression(pattern: "^(Invalid API key|Unknown error)\\s*:\\s*", options: [.caseInsensitive])
+
+    private static let boilerplateLower: Set<String> = [
+        "unauthorized", "invalid api key", "invalid_api_key", "authentication failed",
+        "insufficient quota", "insufficient_quota", "insufficient credit", "payment required",
+        "upgrade required", "upgrade_required", "plan restricted", "plan_restricted", "forbidden",
+        "file too large", "file_too_large", "payload too large", "context_length_exceeded",
+        "unsupported media type", "unsupported_media_type", "unsupported file format",
+        "rate limit exceeded", "rate_limit_exceeded", "too many requests", "rate limited",
+        "storage full", "storage_full", "insufficient storage",
+        "model unavailable", "model_unavailable", "upstream error", "upstream_error",
+        "bad gateway", "service unavailable", "internal server error",
+        "server error", "error", "unknown error", "response.failed with no error detail",
+    ]
+
+    static func encode(status: Int?, code: String?, message: String) -> String {
+        let clean = message.trimmingCharacters(in: .whitespacesAndNewlines)
+        let sc = (status ?? 0) > 0 ? String(status!) : ""
+        let rawCode = (code ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        let ec = rawCode.filter { $0.isASCII && ($0.isLetter || $0.isNumber || $0 == "_" || $0 == "-" || $0 == ".") }
+        if sc.isEmpty && ec.isEmpty { return clean }
+        return "[[JERR:\(sc)|\(ec)]]\(clean)"
+    }
+
+    static func inferStatus(fromCode code: String?) -> Int? {
+        switch (code ?? "").trimmingCharacters(in: .whitespacesAndNewlines).lowercased() {
+        case "invalid_api_key", "unauthorized", "session_expired": return 401
+        case "insufficient_quota", "payment_required": return 402
+        case "upgrade_required", "plan_restricted": return 403
+        case "file_too_large", "context_length_exceeded", "payload_too_large": return 413
+        case "unsupported_media_type": return 415
+        case "rate_limit_exceeded", "too_many_requests": return 429
+        case "storage_full", "insufficient_storage": return 507
+        case "model_unavailable", "upstream_error", "service_unavailable", "bad_gateway": return 503
+        default: return nil
         }
-        if lower.contains("429") || lower.contains("rate limit") || lower.contains("too many")
-            || msg.contains("محدودیت") || msg.contains("تعداد درخواست") {
-            return (.rateLimit, JeffI18n.t("err_rate"))
+    }
+
+    static func stripTags(_ raw: String) -> String {
+        guard let rx = tagRegex else { return raw }
+        let range = NSRange(raw.startIndex..., in: raw)
+        return rx.stringByReplacingMatches(in: raw, range: range, withTemplate: "")
+    }
+
+    static func cleanMessage(_ raw: String?) -> String {
+        let stripped = stripTags(raw ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        guard let wx = wrapperPrefixRegex else { return stripped }
+        let range = NSRange(stripped.startIndex..., in: stripped)
+        return wx.stringByReplacingMatches(in: stripped, range: range, withTemplate: "").trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    private static func hasArabicScript(_ s: String) -> Bool {
+        s.unicodeScalars.contains { $0.value >= 0x0600 && $0.value <= 0x06FF }
+    }
+
+    private static func toAsciiDigits(_ s: String) -> String {
+        var out = ""
+        out.reserveCapacity(s.count)
+        for sc in s.unicodeScalars {
+            let v = sc.value
+            if v >= 0x06F0 && v <= 0x06F9, let ch = UnicodeScalar(48 + (v - 0x06F0)) {
+                out.append(Character(ch))
+            } else if v >= 0x0660 && v <= 0x0669, let ch = UnicodeScalar(48 + (v - 0x0660)) {
+                out.append(Character(ch))
+            } else {
+                out.append(Character(sc))
+            }
         }
-        if lower.contains("401") || lower.contains("403") || lower.contains("unauthorized")
-            || lower.contains("invalid api key") || lower.contains("session expired")
-            || msg.contains("منقضی") {
-            return (.auth, JeffI18n.t("err_auth"))
+        return out
+    }
+
+    private static func isJunkOrHtml(_ msg: String) -> Bool {
+        let clean = msg.trimmingCharacters(in: .whitespacesAndNewlines)
+        if clean.isEmpty { return true }
+        let l = clean.lowercased()
+        if l.hasPrefix("<!doctype") || l.hasPrefix("<html") || l.contains("<html") || l.contains("</body>") { return true }
+        if l.hasPrefix("{") && l.hasSuffix("}") { return true }
+        if let hx = httpPrefixRegex, hx.firstMatch(in: clean, range: NSRange(clean.startIndex..., in: clean)) != nil {
+            return true
         }
-        if lower.contains("timed out") || lower.contains("timeout") || lower.contains("offline")
+        return false
+    }
+
+    static func addCreditsLabel() -> String {
+        JeffI18n.pick(en: "Add Credits", fa: "افزایش اعتبار و شارژ", ar: "شحن الرصيد", tr: "Bakiye Yükle", ru: "Пополнить баланс", de: "Guthaben aufladen", fr: "Recharger", es: "Recargar saldo", zh: "充值余额", ja: "チャージする", ko: "크레딧 충전")
+    }
+
+    static func signInAgainLabel() -> String {
+        JeffI18n.pick(en: "Sign In Again", fa: "ورود مجدد", ar: "تسجيل الدخول مجدداً", tr: "Tekrar Giriş Yap", ru: "Войти снова", de: "Erneut anmelden", fr: "Se reconnecter", es: "Iniciar sesión", zh: "重新登录", ja: "再ログイン", ko: "다시 로그인")
+    }
+
+    static func fallbackMessage(for kind: JeffErrorKind) -> String {
+        switch kind {
+        case .planLimit:
+            return JeffI18n.pick(
+                en: "This feature isn't included in your current plan. Upgrade to continue.",
+                fa: "این قابلیت در پلن فعلی شما فعال نیست. برای ادامه، اشتراک خود را ارتقا دهید.",
+                ar: "هذه الميزة غير متاحة في خطتك الحالية. قم بالترقية للمتابعة.",
+                tr: "Bu özellik mevcut planınızda aktif değil. Devam etmek için planınızı yükseltin.",
+                ru: "Эта функция недоступна на вашем тарифе. Улучшите план, чтобы продолжить.",
+                de: "Diese Funktion ist in deinem aktuellen Plan nicht enthalten. Bitte upgrade.",
+                fr: "Cette fonctionnalité n'est pas incluse dans votre forfait. Mettez à niveau.",
+                es: "Esta función no está incluida en tu plan actual. Mejora tu plan para continuar.",
+                zh: "当前方案不包含此功能，请升级方案以继续使用。",
+                ja: "現在のプランでは利用できません。アップグレードしてください。",
+                ko: "현재 요금제에서 사용할 수 없습니다. 업그레이드해 주세요."
+            )
+        case .insufficientQuota:
+            return JeffI18n.pick(
+                en: "Your wallet balance is empty. Add credits to keep chatting.",
+                fa: "اعتبار کیف پول شما به پایان رسیده است. برای ادامه، کیف پول خود را شارژ کنید.",
+                ar: "نفد رصيد محفظتك. اشحن رصيدك للمتابعة.",
+                tr: "Cüzdan bakiyeniz tükendi. Devam etmek için bakiye yükleyin.",
+                ru: "Средства на балансе закончились. Пополните кошелёк для продолжения.",
+                de: "Dein Guthaben ist aufgebraucht. Lade Credits auf, um fortzufahren.",
+                fr: "Votre solde est épuisé. Rechargez pour continuer.",
+                es: "Tu saldo se ha agotado. Recarga créditos para continuar.",
+                zh: "钱包余额不足，请充值后继续使用。",
+                ja: "ウォレット残高が不足しています。チャージして続けてください。",
+                ko: "지갑 잔액이 부족합니다. 크레딧을 충전하세요."
+            )
+        case .fileTooLarge:
+            return JeffI18n.pick(
+                en: "This file or message exceeds your plan's maximum allowed size.",
+                fa: "حجم فایل یا پیام ارسالی بیشتر از سقف مجاز پلن شما است.",
+                ar: "يتجاوز حجم الملف أو الرسالة الحد المسموح به في خطتك.",
+                tr: "Dosya veya mesaj boyutu planınızın izin verdiği sınırı aşıyor.",
+                ru: "Размер файла или сообщения превышает лимит вашего тарифа.",
+                de: "Datei oder Nachricht überschreitet das Limit deines Plans.",
+                fr: "Le fichier ou le message dépasse la taille autorisée.",
+                es: "El archivo o mensaje supera el límite permitido por tu plan.",
+                zh: "文件或消息大小超出当前方案允许的上限。",
+                ja: "ファイルまたはメッセージが上限サイズを超えています。",
+                ko: "파일 또는 메시지가 허용된 최대 크기를 초과했습니다."
+            )
+        case .unsupportedMedia:
+            return JeffI18n.pick(
+                en: "This file format is not valid or isn't supported.",
+                fa: "فرمت فایل ارسالی معتبر نیست یا پشتیبانی نمی‌شود.",
+                ar: "صيغة الملف المرسل غير صالحة أو غير مدعومة.",
+                tr: "Gönderilen dosya formatı geçersiz veya desteklenmiyor.",
+                ru: "Формат файла недействителен или не поддерживается.",
+                de: "Dieses Dateiformat ist ungültig oder wird nicht unterstützt.",
+                fr: "Ce format de fichier n'est pas valide ou pris en charge.",
+                es: "Este formato de archivo no es válido o no es compatible.",
+                zh: "不支持此文件格式或文件无效。",
+                ja: "このファイル形式は無効かサポートされていません。",
+                ko: "지원되지 않거나 올바르지 않은 파일 형식입니다."
+            )
+        case .storageFull:
+            return JeffI18n.pick(
+                en: "Server file storage is temporarily busy. Please try again in a few minutes.",
+                fa: "سرور موقتاً با ترافیک فایل مواجه است، لطفاً چند دقیقه دیگر تلاش کنید.",
+                ar: "خادم الملفات مشغول مؤقتاً، يرجى المحاولة بعد عدة دقائق.",
+                tr: "Sunucu dosya alanı geçici olarak yoğun. Lütfen birkaç dakika sonra tekrar deneyin.",
+                ru: "Сервер обработки файлов временно перегружен. Повторите через пару минут.",
+                de: "Der Dateispeicher ist vorübergehend ausgelastet. Bitte in wenigen Minuten erneut versuchen.",
+                fr: "Le serveur de fichiers est temporairement saturé. Réessayez dans quelques minutes.",
+                es: "El servidor de archivos está ocupado temporalmente. Inténtalo en unos minutos.",
+                zh: "服务器文件空间暂时繁忙，请几分钟后重试。",
+                ja: "ファイルサーバーが一時的に混雑しています。数分後にお試しください。",
+                ko: "파일 서버가 일시적으로 혼잡합니다. 잠시 후 다시 시도하세요."
+            )
+        case .rateLimit: return JeffI18n.t("err_rate")
+        case .network: return JeffI18n.t("err_network")
+        case .auth: return JeffI18n.t("err_auth")
+        case .server:
+            return JeffI18n.pick(
+                en: "The AI service is temporarily unavailable. Please tap Retry to try again.",
+                fa: "اختلال موقتی در ارتباط با سرویس هوش مصنوعی رخ داد. لطفاً دوباره تلاش کنید.",
+                ar: "خدمة الذكاء الاصطناعي غير متاحة مؤقتاً. يرجى إعادة المحاولة.",
+                tr: "Yapay zekâ servisinde geçici bir sorun var. Lütfen tekrar deneyin.",
+                ru: "Сервис ИИ временно недоступен. Попробуйте ещё раз.",
+                de: "Der KI-Dienst ist vorübergehend nicht erreichbar. Bitte erneut versuchen.",
+                fr: "Le service IA est temporairement indisponible. Veuillez réessayer.",
+                es: "El servicio de IA no está disponible temporalmente. Reintenta.",
+                zh: "AI 服务暂时不可用，请点击重试。",
+                ja: "AIサービスが一時的に利用できません。再試行してください。",
+                ko: "AI 서비스를 일시적으로 사용할 수 없습니다. 다시 시도하세요."
+            )
+        case .generic: return JeffI18n.t("err_generic")
+        }
+    }
+
+    static func title(for kind: JeffErrorKind) -> String {
+        switch kind {
+        case .planLimit: return JeffI18n.pick(en: "Upgrade Required", fa: "نیاز به ارتقای پلن", ar: "ترقية مطلوبة", tr: "Yükseltme Gerekli", ru: "Нужно улучшить тариф", de: "Upgrade erforderlich", fr: "Mise à niveau requise", es: "Mejora requerida", zh: "需要升级方案", ja: "アップグレードが必要", ko: "업그레이드 필요")
+        case .insufficientQuota: return JeffI18n.pick(en: "Insufficient Credits", fa: "اعتبار کیف پول کافی نیست", ar: "الرصيد غير كافٍ", tr: "Yetersiz Bakiye", ru: "Недостаточно средств", de: "Guthaben aufgebraucht", fr: "Solde insuffisant", es: "Crédito insuficiente", zh: "余额不足", ja: "残高不足", ko: "크레딧 부족")
+        case .fileTooLarge: return JeffI18n.pick(en: "File or Message Too Large", fa: "حجم فایل یا پیام بیش از حد مجاز", ar: "الحجم أكبر من المسموح", tr: "Boyut Sınırı Aşıldı", ru: "Превышен размер", de: "Datei zu groß", fr: "Fichier trop volumineux", es: "Archivo demasiado grande", zh: "内容过大", ja: "サイズ超過", ko: "용량 초과")
+        case .unsupportedMedia: return JeffI18n.pick(en: "Unsupported File Format", fa: "فرمت فایل پشتیبانی نمی‌شود", ar: "صيغة ملف غير مدعومة", tr: "Desteklenmeyen Format", ru: "Неподдерживаемый формат", de: "Nicht unterstütztes Format", fr: "Format non pris en charge", es: "Formato no compatible", zh: "不支持的文件格式", ja: "未対応の形式", ko: "지원되지 않는 형식")
+        case .rateLimit: return JeffI18n.pick(en: "Rate Limit Reached", fa: "محدودیت سرعت درخواست", ar: "تم بلوغ حد الطلبات", tr: "İstek Sınırına Ulaşıldı", ru: "Лимит запросов", de: "Anfragelimit erreicht", fr: "Limite de requêtes", es: "Límite alcanzado", zh: "请求频率受限", ja: "レート制限", ko: "요청 한도 초과")
+        case .storageFull: return JeffI18n.pick(en: "Storage Temporarily Full", fa: "حافظه سرور موقتاً پر است", ar: "التخزين ممتلئ مؤقتاً", tr: "Depolama Geçici Olarak Dolu", ru: "Хранилище переполнено", de: "Speicher vorübergehend voll", fr: "Stockage saturé", es: "Almacenamiento lleno", zh: "存储空间暂时已满", ja: "サーバー容量混雑", ko: "저장 공간 혼잡")
+        case .auth: return JeffI18n.pick(en: "Session Expired", fa: "نشست کاربری منقضی شد", ar: "انتهت الجلسة", tr: "Oturum Süresi Doldu", ru: "Сессия истекла", de: "Sitzung abgelaufen", fr: "Session expirée", es: "Sesión expirada", zh: "登录已过期", ja: "セッション切れ", ko: "세션 만료")
+        case .network: return JeffI18n.pick(en: "Connection Issue", fa: "مشکل در اتصال اینترنت", ar: "مشكلة في الاتصال", tr: "Bağlantı Sorunu", ru: "Проблема с сетью", de: "Verbindungsproblem", fr: "Problème de connexion", es: "Problema de conexión", zh: "网络连接问题", ja: "接続エラー", ko: "연결 문제")
+        case .server: return JeffI18n.pick(en: "Temporary Service Issue", fa: "اختلال موقت در سرویس", ar: "خلل مؤقت في الخدمة", tr: "Geçici Servis Sorunu", ru: "Временный сбой сервиса", de: "Vorübergehender Fehler", fr: "Problème temporaire", es: "Problema temporal", zh: "服务暂时异常", ja: "一時的なサービス障害", ko: "일시적 서비스 오류")
+        case .generic: return JeffI18n.pick(en: "Request Failed", fa: "انجام درخواست ناموفق بود", ar: "تعذر تنفيذ الطلب", tr: "İstek Başarısız", ru: "Ошибка запроса", de: "Anfrage fehlgeschlagen", fr: "Échec de la requête", es: "Error en la solicitud", zh: "请求失败", ja: "リクエスト失敗", ko: "요청 실패")
+        }
+    }
+
+    private static func pickDisplayBody(serverBody: String, kind: JeffErrorKind) -> String {
+        let fallback = fallbackMessage(for: kind)
+        if isJunkOrHtml(serverBody) { return fallback }
+        let clean = serverBody.trimmingCharacters(in: .whitespacesAndNewlines)
+        let trimPunct = CharacterSet(charactersIn: ".!؟ ")
+        let lower = clean.lowercased().trimmingCharacters(in: trimPunct)
+        if boilerplateLower.contains(lower) { return fallback }
+        let lang = JeffI18n.langCode
+        let serverIsFa = hasArabicScript(clean)
+        if lang == "fa" || lang == "ar" {
+            return clean
+        }
+        if serverIsFa {
+            if kind == .rateLimit, let tx = timeRegex,
+               let match = tx.firstMatch(in: clean, range: NSRange(clean.startIndex..., in: clean)),
+               let r = Range(match.range(at: 1), in: clean) {
+                let t = toAsciiDigits(String(clean[r]))
+                return JeffI18n.pick(
+                    en: "Rate limit reached. Resets at \(t).",
+                    fa: fallback, ar: fallback,
+                    tr: "Limite ulaşıldı. Sıfırlama: \(t).",
+                    ru: "Лимит исчерпан. Сброс в \(t).",
+                    de: "Limit erreicht. Zurückgesetzt um \(t).",
+                    fr: "Limite atteinte. Réinitialisation à \(t).",
+                    es: "Límite alcanzado. Se restablece a las \(t).",
+                    zh: "已达请求上限，将于 \(t) 重置。",
+                    ja: "上限に達しました。\(t) にリセットされます。",
+                    ko: "한도에 도달했습니다. \(t) 에 초기화됩니다."
+                )
+            }
+            return fallback
+        }
+        return clean
+    }
+
+    static func present(_ raw: String?) -> JeffErrorInfo {
+        let original = (raw ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        var taggedStatus: Int? = nil
+        var taggedCode: String? = nil
+        if let rx = tagRegex {
+            let matches = rx.matches(in: original, range: NSRange(original.startIndex..., in: original))
+            if let last = matches.last {
+                if let r1 = Range(last.range(at: 1), in: original) {
+                    taggedStatus = Int(original[r1])
+                }
+                if let r2 = Range(last.range(at: 2), in: original) {
+                    let s = String(original[r2]).lowercased()
+                    if !s.isEmpty { taggedCode = s }
+                }
+            }
+        }
+        let status = taggedStatus ?? inferStatus(fromCode: taggedCode)
+        let unwrapped = cleanMessage(original)
+        let bodyCandidate: String = {
+            if unwrapped.contains("\n"), let lastLine = unwrapped.components(separatedBy: "\n").last {
+                let tail = lastLine.trimmingCharacters(in: .whitespacesAndNewlines)
+                if !tail.isEmpty && !tail.hasPrefix("⚠") { return tail }
+            }
+            return unwrapped
+        }()
+        let lower = bodyCandidate.lowercased()
+
+        // 1. Structured server status/code takes absolute priority
+        var structuredKind: JeffErrorKind? = nil
+        if status == 401 || taggedCode == "invalid_api_key" {
+            structuredKind = .auth
+        } else if status == 402 || taggedCode == "insufficient_quota" {
+            structuredKind = .insufficientQuota
+        } else if status == 403 || taggedCode == "upgrade_required" || taggedCode == "plan_restricted" {
+            if lower.contains("suspended") || bodyCandidate.contains("مسدود") || lower.contains("banned") {
+                structuredKind = .auth
+            } else {
+                structuredKind = .planLimit
+            }
+        } else if status == 413 || taggedCode == "file_too_large" || taggedCode == "context_length_exceeded" {
+            structuredKind = .fileTooLarge
+        } else if status == 415 || taggedCode == "unsupported_media_type" {
+            structuredKind = .unsupportedMedia
+        } else if status == 429 || taggedCode == "rate_limit_exceeded" {
+            structuredKind = .rateLimit
+        } else if status == 507 || taggedCode == "storage_full" {
+            structuredKind = .storageFull
+        } else if let s = status, [500, 502, 503, 504, 529].contains(s) {
+            structuredKind = .server
+        } else if taggedCode == "model_unavailable" || taggedCode == "upstream_error" {
+            structuredKind = .server
+        }
+
+        if let kind = structuredKind {
+            let display = pickDisplayBody(serverBody: bodyCandidate, kind: kind)
+            let copy = isJunkOrHtml(bodyCandidate) ? display : bodyCandidate
+            return JeffErrorInfo(kind: kind, title: title(for: kind), message: display, copyText: copy, statusCode: status, errorCode: taggedCode)
+        }
+
+        // 2. Heuristic fallback for legacy / untagged errors
+        let kind: JeffErrorKind
+        if lower.contains("insufficient_quota") || lower.contains("402") || lower.contains("payment required")
+            || bodyCandidate.contains("اعتبار") || bodyCandidate.contains("کیف پول") || bodyCandidate.contains("شارژ")
+            || (bodyCandidate.contains("موجودی") && (bodyCandidate.contains("کافی") || bodyCandidate.contains("پایان") || bodyCandidate.contains("تمام"))) {
+            kind = .insufficientQuota
+        } else if lower.contains("upgrade_required") || lower.contains("plan_restricted") || lower.contains("plan limit")
+            || lower.contains("403") || bodyCandidate.contains("پلن فعلی") || (bodyCandidate.contains("سقف") && bodyCandidate.contains("سهمیه")) {
+            kind = .planLimit
+        } else if lower.contains("file_too_large") || lower.contains("413") || lower.contains("context_length_exceeded")
+            || bodyCandidate.contains("حجم فایل") || bodyCandidate.contains("سقف مجاز") {
+            kind = .fileTooLarge
+        } else if lower.contains("unsupported_media_type") || lower.contains("415") || bodyCandidate.contains("فرمت فایل") {
+            kind = .unsupportedMedia
+        } else if lower.contains("storage_full") || lower.contains("507") || bodyCandidate.contains("ترافیک فایل") {
+            kind = .storageFull
+        } else if lower.contains("429") || lower.contains("rate limit") || lower.contains("rate_limit") || lower.contains("too many")
+            || bodyCandidate.contains("بازنشانی") || bodyCandidate.contains("محدودیت") {
+            kind = .rateLimit
+        } else if lower.contains("401") || lower.contains("invalid_api_key") || lower.contains("invalid api key")
+            || lower.contains("unauthorized") || lower.contains("session expired") || bodyCandidate.contains("منقضی") {
+            kind = .auth
+        } else if lower.contains("timed out") || lower.contains("timeout") || lower.contains("offline")
             || lower.contains("not connected") || lower.contains("cannot connect") || lower.contains("network")
             || lower.contains("dns") || lower.contains("ssl")
-            || msg.contains("اینترنت") || msg.contains("شبکه") || msg.contains("اتصال") || msg.contains("زمان اتصال") {
-            return (.network, JeffI18n.t("err_network"))
-        }
-        if msg.contains("ترافیک") || msg.contains("سقف") || msg.contains("محدود") { return (.rateLimit, JeffI18n.t("err_rate")) }
-        if msg.contains("مدل الان در دسترس") || msg.contains("پاسخی از سمت سرور") || lower.contains("500") || lower.contains("502") || lower.contains("503") || lower.contains("504")
-            || lower.contains("overloaded") || lower.contains("unavailable") || lower.contains("bad gateway")
-            || msg.contains("در دسترس نیست") || msg.contains("شلوغ") {
-            return (.server, JeffI18n.t("err_server"))
-        }
-        if lower.contains("missing required") || lower.contains("file_write requires") {
-            return (.generic, JeffI18n.pick(
+            || bodyCandidate.contains("اینترنت") || bodyCandidate.contains("شبکه") || bodyCandidate.contains("اتصال") {
+            kind = .network
+        } else if bodyCandidate.contains("مدل الان در دسترس") || bodyCandidate.contains("پاسخی از سمت سرور")
+            || lower.contains("500") || lower.contains("502") || lower.contains("503") || lower.contains("504")
+            || lower.contains("overloaded") || lower.contains("unavailable") || lower.contains("upstream_error")
+            || bodyCandidate.contains("در دسترس نیست") || bodyCandidate.contains("شلوغ") {
+            kind = .server
+        } else if lower.contains("missing required") || lower.contains("file_write requires") {
+            let msg = JeffI18n.pick(
                 en: "Report draft was incomplete — tap Retry to continue cleanly.",
                 fa: "پیش‌نویس گزارش کامل دریافت نشد — برای ادامه روی تلاش مجدد بزنید."
-            ))
+            )
+            return JeffErrorInfo(kind: .generic, title: title(for: .generic), message: msg, copyText: msg, statusCode: status, errorCode: taggedCode)
+        } else {
+            let msg = (!isJunkOrHtml(bodyCandidate) && bodyCandidate.count >= 4 && bodyCandidate.count <= 420)
+                ? pickDisplayBody(serverBody: bodyCandidate, kind: .generic)
+                : JeffI18n.t("err_generic")
+            let copy = isJunkOrHtml(bodyCandidate) ? msg : bodyCandidate
+            return JeffErrorInfo(kind: .generic, title: title(for: .generic), message: msg, copyText: copy, statusCode: status, errorCode: taggedCode)
         }
-        return (.generic, JeffI18n.t("err_generic"))
+
+        let display = (kind == .network) ? JeffI18n.t("err_network") : pickDisplayBody(serverBody: bodyCandidate, kind: kind)
+        let copy = isJunkOrHtml(bodyCandidate) ? display : bodyCandidate
+        return JeffErrorInfo(kind: kind, title: title(for: kind), message: display, copyText: copy, statusCode: status, errorCode: taggedCode)
+    }
+
+    static func classify(_ raw: String?) -> (kind: JeffErrorKind, message: String) {
+        let info = present(raw)
+        return (info.kind, info.message)
     }
 }
 
@@ -501,32 +825,57 @@ struct JeffInlineErrorCard: View {
     var onRetry: (() -> Void)? = nil
 
     var body: some View {
-        let info = JeffErrorPresenter.classify(rawError)
-        let isLimit = info.kind == .planLimit
-        let accent: Color = isLimit ? Color(red: 0.96, green: 0.72, blue: 0.36) : Color.red
+        let info = JeffErrorPresenter.present(rawError)
+        let isUpgrade = info.kind == .planLimit
+        let isQuota = info.kind == .insufficientQuota
+        let isAuth = info.kind == .auth
+        let isWarning = info.kind == .rateLimit || info.kind == .fileTooLarge || info.kind == .unsupportedMedia || info.kind == .storageFull
+        let accent: Color = {
+            if isUpgrade || isQuota || info.kind == .rateLimit {
+                return Color(red: 0.96, green: 0.72, blue: 0.36)
+            }
+            if isWarning { return Color.orange }
+            return Color.red
+        }()
+        let iconName: String = {
+            if isUpgrade { return "sparkles.rectangle.stack.fill" }
+            if isQuota { return "creditcard.fill" }
+            if isAuth { return "lock.circle.fill" }
+            if info.kind == .fileTooLarge { return "exclamationmark.circle.fill" }
+            if info.kind == .unsupportedMedia { return "exclamationmark.circle.fill" }
+            if info.kind == .storageFull { return "externaldrive.fill" }
+            if info.kind == .rateLimit { return "clock.fill" }
+            return "exclamationmark.triangle.fill"
+        }()
 
-        VStack(alignment: .leading, spacing: 9) {
+        VStack(alignment: .leading, spacing: 8) {
             HStack(alignment: .top, spacing: 8) {
-                Image(systemName: isLimit ? "sparkles.rectangle.stack.fill" : "exclamationmark.triangle.fill")
-                    .font(.system(size: 13, weight: .semibold))
+                Image(systemName: iconName)
+                    .font(.system(size: 14, weight: .semibold))
                     .foregroundStyle(accent)
-                    .padding(.top, 1)
-                Text(info.message)
-                    .font(.system(size: 12.5, weight: .medium))
-                    .foregroundStyle(ChatColors.primaryText.opacity(0.92))
-                    .fixedSize(horizontal: false, vertical: true)
-                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.top, 2)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(info.title)
+                        .font(.system(size: 12.5, weight: .bold))
+                        .foregroundStyle(accent)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                    Text(info.message)
+                        .font(.system(size: 12.5, weight: .medium))
+                        .foregroundStyle(ChatColors.primaryText.opacity(0.92))
+                        .fixedSize(horizontal: false, vertical: true)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                }
             }
 
             HStack(spacing: 8) {
-                if isLimit {
+                if isUpgrade || isQuota {
                     Button {
                         NotificationCenter.default.post(name: .jeffOpenSubscriptionSheet, object: nil)
                     } label: {
                         HStack(spacing: 5) {
-                            Image(systemName: "arrow.up.circle.fill")
+                            Image(systemName: isQuota ? "creditcard.fill" : "arrow.up.circle.fill")
                                 .font(.system(size: 12, weight: .semibold))
-                            Text(JeffI18n.t("upgrade"))
+                            Text(isQuota ? JeffErrorPresenter.addCreditsLabel() : JeffI18n.t("upgrade"))
                                 .font(.system(size: 12, weight: .bold))
                         }
                         .foregroundStyle(Color(red: 0x0B/255, green: 0x12/255, blue: 0x1A/255))
@@ -537,14 +886,34 @@ struct JeffInlineErrorCard: View {
                     .buttonStyle(.plain)
                 }
 
-                if autoRetryAttempt > 0 {
+                if isAuth {
+                    Button {
+                        Task { @MainActor in
+                            JeffLabAuthManager.shared.handleSessionExpired(reason: info.message)
+                        }
+                    } label: {
+                        HStack(spacing: 5) {
+                            Image(systemName: "lock.fill")
+                                .font(.system(size: 11.5, weight: .semibold))
+                            Text(JeffErrorPresenter.signInAgainLabel())
+                                .font(.system(size: 12, weight: .bold))
+                        }
+                        .foregroundStyle(.white)
+                        .padding(.horizontal, 14)
+                        .padding(.vertical, 6)
+                        .background(accent, in: Capsule())
+                    }
+                    .buttonStyle(.plain)
+                }
+
+                if autoRetryAttempt > 0 && !isAuth {
                     Text("\(JeffI18n.t("retry")) \(autoRetryCountdown)s (\(autoRetryAttempt)/\(AIChatViewModel.retryDelays.count))")
                         .font(.caption.weight(.semibold))
                         .foregroundStyle(.secondary)
                         .padding(.horizontal, 12)
                         .padding(.vertical, 6)
                         .background(Color.secondary.opacity(0.14), in: Capsule())
-                } else if let onRetry {
+                } else if let onRetry, !isAuth {
                     Button(action: onRetry) {
                         HStack(spacing: 4) {
                             Image(systemName: "arrow.clockwise")
@@ -565,11 +934,11 @@ struct JeffInlineErrorCard: View {
         .padding(12)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(accent.opacity(0.11), in: RoundedRectangle(cornerRadius: 14))
-        .overlay(RoundedRectangle(cornerRadius: 14).stroke(accent.opacity(0.28), lineWidth: 1))
+        .overlay(RoundedRectangle(cornerRadius: 14).stroke(accent.opacity(0.30), lineWidth: 1))
         .environment(\.layoutDirection, JeffI18n.isRTL ? .rightToLeft : .leftToRight)
         .contextMenu {
             Button {
-                UIPasteboard.general.string = rawError
+                UIPasteboard.general.string = info.copyText
             } label: {
                 Label(AppLocalized("Copy Error"), systemImage: "doc.on.doc")
             }
@@ -1206,7 +1575,7 @@ struct JeffStartupGateView: View {
     private var errorIconName: String {
         switch effectiveErrorType {
         case .noInternet: return "wifi.slash"
-        case .timeout: return "clock.badge.exclamationmark"
+        case .timeout: return "clock.fill"
         case .sslError: return "lock.slash"
         case .serverError: return "icloud.slash"
         case .banned: return "hand.raised.slash"

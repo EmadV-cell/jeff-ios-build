@@ -225,6 +225,7 @@ object JeffFileUploadClient {
                 .url(endpoint)
                 .header("Authorization", "Bearer ${creds.second}")
                 .header("Accept", "application/json")
+                .header("Accept-Language", ir.jefflab.app.ui.jeff.JeffI18n.langCode(context))
                 .post(multipart)
                 .build()
 
@@ -246,18 +247,25 @@ object JeffFileUploadClient {
                             filename = obj?.optString("filename", safeName).orEmpty().ifBlank { safeName },
                         )
                     }
-                    val serverMsg = obj?.optJSONObject("error")?.optString("message", "").orEmpty().trim()
-                    val fallback = when (resp.code) {
-                        401 -> if (fa) "احراز هویت نامعتبر است. دوباره وارد شوید." else "Unauthorized."
-                        402 -> if (fa) "اعتبار حساب شما کافی نیست." else "Insufficient credit."
-                        403 -> if (fa) "این قابلیت در پلن فعلی شما فعال نیست." else "Upgrade required."
-                        413 -> if (fa) "حجم فایل بیش از سقف مجاز است." else "File too large."
-                        415 -> if (fa) "فرمت فایل پشتیبانی نمی‌شود." else "Unsupported media type."
-                        429 -> if (fa) "تعداد درخواست‌ها بیش از سقف مجاز است." else "Rate limit reached."
-                        507 -> if (fa) "فضای ذخیره سرور موقتاً پر است." else "Storage temporarily full."
-                        else -> if (fa) "آپلود فایل ناموفق بود (کد ${resp.code})." else "Upload failed (HTTP ${resp.code})."
+                    val errObj = obj?.optJSONObject("error")
+                    val serverMsg = errObj?.optString("message", "").orEmpty().trim()
+                    val errCode = errObj?.optString("code", "").orEmpty().trim()
+                    if (resp.code == 401 || errCode.equals("invalid_api_key", ignoreCase = true)) {
+                        JeffLabAuthManager.handleSessionExpired(context, serverMsg.ifEmpty { null })
                     }
-                    throw JeffFileUploadException(resp.code, serverMsg.ifEmpty { fallback })
+                    val fallback = when (resp.code) {
+                        401 -> ir.jefflab.app.ui.jeff.JeffI18n.t(context, "err_auth")
+                        402 -> ir.jefflab.app.ui.jeff.JeffI18n.t(context, "err_quota")
+                        403 -> ir.jefflab.app.ui.jeff.JeffI18n.t(context, "err_limit")
+                        413 -> ir.jefflab.app.ui.jeff.JeffI18n.t(context, "err_file_large")
+                        415 -> ir.jefflab.app.ui.jeff.JeffI18n.t(context, "err_unsupported")
+                        429 -> ir.jefflab.app.ui.jeff.JeffI18n.t(context, "err_rate")
+                        507 -> ir.jefflab.app.ui.jeff.JeffI18n.t(context, "err_storage")
+                        502, 503 -> ir.jefflab.app.ui.jeff.JeffI18n.t(context, "err_server")
+                        else -> ir.jefflab.app.ui.jeff.JeffI18n.pick(context, "File upload failed (HTTP ${resp.code}).", "آپلود فایل ناموفق بود (کد ${resp.code}).")
+                    }
+                    val tagged = ir.jefflab.app.ui.jeff.JeffErrorPresenter.encode(resp.code, errCode, serverMsg.ifEmpty { fallback })
+                    throw JeffFileUploadException(resp.code, tagged)
                 }
             } finally {
                 activeCalls.remove(attachment.id, call)

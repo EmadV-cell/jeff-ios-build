@@ -428,6 +428,9 @@ final class OpenAIProvider: LLMProvider {
         // configuration. Send NO auth header rather than a malformed
         // `Authorization: Bearer ` / empty `api-key:` — strict gateways
         // reject the empty form, whereas an absent header is universally fine.
+        if JeffLabAuthManager.isJeffURL(customBaseURL) {
+            request.setValue(JeffLabAuthManager.preferredAcceptLanguage(), forHTTPHeaderField: "Accept-Language")
+        }
         guard !token.isEmpty else { return }
         if isAzure {
             request.setValue(token, forHTTPHeaderField: "api-key")
@@ -2300,42 +2303,70 @@ final class OpenAIProvider: LLMProvider {
 
     func mapHTTPError(statusCode: Int, body: String) -> LLMError {
         var extracted = ""
+        var errCode = ""
         if let data = body.data(using: .utf8),
            let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any] {
-            if let error = json["error"] as? [String: Any],
-               let msg = (error["message"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines),
-               !msg.isEmpty {
-                extracted = msg
-            } else if let det = (json["detail"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines),
-                      !det.isEmpty {
-                extracted = det
-            } else if let msg = (json["message"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines),
-                      !msg.isEmpty {
-                extracted = msg
+            if let error = json["error"] as? [String: Any] {
+                if let c = error["code"] as? String {
+                    errCode = c.trimmingCharacters(in: .whitespacesAndNewlines)
+                } else if let n = error["code"] as? Int {
+                    errCode = String(n)
+                }
+                if let msg = (error["message"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines), !msg.isEmpty {
+                    extracted = msg
+                }
+            }
+            if errCode.isEmpty, let c = json["code"] as? String {
+                errCode = c.trimmingCharacters(in: .whitespacesAndNewlines)
+            }
+            if extracted.isEmpty {
+                if let det = (json["detail"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines), !det.isEmpty {
+                    extracted = det
+                } else if let msg = (json["message"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines), !msg.isEmpty {
+                    extracted = msg
+                }
             }
         }
 
-        if statusCode == 401 || statusCode == 403 {
-            if !extracted.isEmpty { return .providerError(message: extracted) }
-            return .invalidAPIKey(detail: "HTTP \(statusCode): \(String(body.prefix(200)))")
+        let effectiveStatus = statusCode > 0 ? statusCode : (JeffErrorPresenter.inferStatus(fromCode: errCode) ?? statusCode)
+        let tagged = (effectiveStatus > 0 || !errCode.isEmpty)
+            ? JeffErrorPresenter.encode(status: effectiveStatus > 0 ? effectiveStatus : nil, code: errCode, message: extracted)
+            : extracted
+
+        if effectiveStatus == 401 || errCode.lowercased() == "invalid_api_key" {
+            if JeffLabAuthManager.isJeffURL(customBaseURL) {
+                let reasonText = extracted.isEmpty ? nil : extracted
+                Task { @MainActor in
+                    JeffLabAuthManager.shared.handleSessionExpired(reason: reasonText)
+                }
+            }
+            if !extracted.isEmpty || !errCode.isEmpty {
+                return .providerError(message: tagged)
+            }
+            return .invalidAPIKey(detail: JeffErrorPresenter.encode(status: 401, code: "invalid_api_key", message: "HTTP 401: \(String(body.prefix(200)))"))
         }
-        if statusCode == 429 {
-            if !extracted.isEmpty { return .providerError(message: extracted) }
+        if effectiveStatus == 402 || effectiveStatus == 403 || effectiveStatus == 413 || effectiveStatus == 415 || effectiveStatus == 507 {
+            return .providerError(message: tagged)
+        }
+        if effectiveStatus == 429 || errCode.lowercased() == "rate_limit_exceeded" {
+            if !extracted.isEmpty || !errCode.isEmpty {
+                return .providerError(message: tagged)
+            }
             return .rateLimited
         }
 
-        if statusCode == 503, !extracted.isEmpty {
-            return .providerError(message: extracted)
+        if effectiveStatus == 503 && (!extracted.isEmpty || errCode == "model_unavailable") {
+            return .providerError(message: tagged)
         }
 
         let transientStatusCodes: Set<Int> = [500, 502, 503, 504, 529]
-        if transientStatusCodes.contains(statusCode) {
-            let msg = extracted.isEmpty ? "HTTP \(statusCode): \(body.prefix(200))" : extracted
-            return .transientError(message: msg, statusCode: statusCode)
+        if transientStatusCodes.contains(effectiveStatus) {
+            let msg = (!extracted.isEmpty || !errCode.isEmpty) ? tagged : "HTTP \(effectiveStatus): \(body.prefix(200))"
+            return .transientError(message: msg, statusCode: effectiveStatus)
         }
 
-        if !extracted.isEmpty {
-            return .providerError(message: extracted)
+        if !extracted.isEmpty || !errCode.isEmpty {
+            return .providerError(message: tagged)
         }
 
         return .providerError(message: "HTTP \(statusCode): \(body.prefix(500))")

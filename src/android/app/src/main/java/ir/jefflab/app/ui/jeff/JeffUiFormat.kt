@@ -122,11 +122,17 @@ object JeffI18n {
         "mode_chat_full" -> pick(context, "Chat Mode", "حالت چت", "وضع الدردشة", "Sohbet Modu", "Режим чата", "Chat-Modus", "Mode Chat", "Modo Chat", "对话模式", "チャットモード", "채팅 모드")
         "mode_do_full" -> pick(context, "Do Mode", "حالت انجام", "وضع التنفيذ", "İşlem Modu", "Режим действий", "Aktionsmodus", "Mode Action", "Modo Acción", "执行模式", "実行モード", "실행 모드")
         "retry" -> pick(context, "Retry", "تلاش مجدد", "إعادة المحاولة", "Tekrar dene", "Повторить", "Erneut", "Réessayer", "Reintentar", "重试", "再試行", "다시 시도")
-        "err_limit" -> pick(context, "You've reached your plan limit. Upgrade your plan to continue.", "سقف سهمیه پلن شما به پایان رسیده است. برای ادامه، اشتراک خود را ارتقا دهید.", "لقد وصلت إلى حد خطتك. قم بالترقية للمتابعة.", "Plan limitinize ulaştınız. Devam etmek için planınızı yükseltin.", "Лимит тарифа исчерпан. Улучшите план, чтобы продолжить.", "Planlimit erreicht. Upgrade deinen Plan, um fortzufahren.", "Limite du forfait atteinte. Mettez à niveau pour continuer.", "Alcanzaste el límite de tu plan. Mejora tu plan para continuar.", "已达到当前方案上限，请升级方案以继续使用。", "プランの上限に達しました。続けるにはアップグレードしてください。", "요금제 한도에 도달했습니다. 계속하려면 업그레이드하세요.")
-        "err_rate" -> pick(context, "Too many requests right now. Please wait a moment and retry.", "تعداد درخواست‌ها زیاد است. چند لحظه صبر کنید و دوباره امتحان کنید.", "طلبات كثيرة جداً حالياً. انتظر لحظة وأعد المحاولة.", "Şu anda çok fazla istek var. Biraz bekleyip tekrar deneyin.", "Слишком много запросов. Подождите немного и повторите.", "Zu viele Anfragen. Bitte kurz warten.", "Trop de requêtes. Patientez un instant.", "Demasiadas solicitudes. Espera un momento.", "请求过于频繁，请稍后重试。", "リクエストが多すぎます。少し待って再試行してください。", "요청이 너무 많습니다. 잠시 후 다시 시도하세요.")
+        "add_credits" -> pick(context, "Add Credits", "افزایش اعتبار و شارژ", "شحن الرصيد", "Bakiye Yükle", "Пополнить баланс", "Guthaben aufladen", "Recharger", "Recargar saldo", "充值余额", "チャージする", "크레딧 충전")
+        "sign_in_again" -> pick(context, "Sign In Again", "ورود مجدد", "تسجيل الدخول مجدداً", "Tekrar Giriş Yap", "Войти снова", "Erneut anmelden", "Se reconnecter", "Iniciar sesión", "重新登录", "再ログイン", "다시 로그인")
+        "err_limit" -> pick(context, "This feature isn't included in your current plan. Upgrade to continue.", "این قابلیت در پلن فعلی شما فعال نیست. برای ادامه، اشتراک خود را ارتقا دهید.", "هذه الميزة غير متاحة في خطتك الحالية. قم بالترقية للمتابعة.", "Bu özellik mevcut planınızda aktif değil. Devam etmek için planınızı yükseltin.", "Эта функция недоступна на вашем тарифе. Улучшите план, чтобы продолжить.", "Diese Funktion ist in deinem aktuellen Plan nicht enthalten. Bitte upgrade.", "Cette fonctionnalité n'est pas incluse dans votre forfait. Mettez à niveau.", "Esta función no está incluida en tu plan actual. Mejora tu plan para continuar.", "当前方案不包含此功能，请升级方案以继续使用。", "現在のプランでは利用できません。アップグレードしてください。", "현재 요금제에서 사용할 수 없습니다. 업그레이드해 주세요.")
+        "err_quota" -> pick(context, "Your wallet balance is empty. Add credits to keep chatting.", "اعتبار کیف پول شما به پایان رسیده است. برای ادامه، کیف پول خود را شارژ کنید.", "نفد رصيد محفظتك. اشحن رصيدك للمتابعة.", "Cüzdan bakiyeniz tükendi. Devam etmek için bakiye yükleyin.", "Средства на балансе закончились. Пополните кошелёк для продолжения.", "Dein Guthaben ist aufgebraucht. Lade Credits auf, um fortzufahren.", "Votre solde est épuisé. Rechargez pour continuer.", "Tu saldo se ha agotado. Recarga créditos para continuar.", "钱包余额不足，请充值后继续使用。", "ウォレット残高が不足しています。チャージして続けてください。", "지갑 잔액이 부족합니다. 크레딧을 충전하세요.")
+        "err_file_large" -> pick(context, "This file or message exceeds your plan's maximum allowed size.", "حجم فایل یا پیام ارسالی بیشتر از سقف مجاز پلن شما است.", "يتجاوز حجم الملف أو الرسالة الحد المسموح به في خطتك.", "Dosya veya mesaj boyutu planınızın izin verdiği sınırı aşıyor.", "Размер файла или сообщения превышает лимит вашего тарифа.", "Datei oder Nachricht überschreitet das Limit deines Plans.", "Le fichier ou le message dépasse la taille autorisée.", "El archivo o mensaje supera el límite permitido por tu plan.", "文件或消息大小超出当前方案允许的上限。", "ファイルまたはメッセージが上限サイズを超えています。", "파일 또는 메시지가 허용된 최대 크기를 초과했습니다.")
+        "err_unsupported" -> pick(context, "This file format is not valid or isn't supported.", "فرمت فایل ارسالی معتبر نیست یا پشتیبانی نمی‌شود.", "صيغة الملف المرسل غير صالحة أو غير مدعومة.", "Gönderilen dosya formatı geçersiz veya desteklenmiyor.", "Формат файла недействителен или не поддерживается.", "Dieses Dateiformat ist ungültig oder wird nicht unterstützt.", "Ce format de fichier n'est pas valide ou pris en charge.", "Este formato de archivo no es válido o no es compatible.", "不支持此文件格式或文件无效。", "このファイル形式は無効かサポートされていません。", "지원되지 않거나 올바르지 않은 파일 형식입니다.")
+        "err_storage" -> pick(context, "Server file storage is temporarily busy. Please try again in a few minutes.", "سرور موقتاً با ترافیک فایل مواجه است، لطفاً چند دقیقه دیگر تلاش کنید.", "خادم الملفات مشغول مؤقتاً، يرجى المحاولة بعد عدة دقائق.", "Sunucu dosya alanı geçici olarak yoğun. Lütfen birkaç dakika sonra tekrar deneyin.", "Сервер обработки файлов временно перегружен. Повторите через пару минут.", "Der Dateispeicher ist vorübergehend ausgelastet. Bitte versuche es in wenigen Minuten erneut.", "Le serveur de fichiers est temporairement saturé. Réessayez dans quelques minutes.", "El servidor de archivos está ocupado temporalmente. Inténtalo en unos minutos.", "服务器文件空间暂时繁忙，请几分钟后重试。", "ファイルサーバーが一時的に混雑しています。数分後にお試しください。", "파일 서버가 일시적으로 혼잡합니다. 잠시 후 다시 시도하세요.")
+        "err_rate" -> pick(context, "Too many requests right now. Please wait a moment and retry.", "تعداد درخواست‌ها بیش از حد مجاز است. چند لحظه صبر کنید و دوباره امتحان کنید.", "طلبات كثيرة جداً حالياً. انتظر لحظة وأعد المحاولة.", "Şu anda çok fazla istek var. Biraz bekleyip tekrar deneyin.", "Слишком много запросов. Подождите немного и повторите.", "Zu viele Anfragen. Bitte kurz warten.", "Trop de requêtes. Patientez un instant.", "Demasiadas solicitudes. Espera un momento.", "请求过于频繁，请稍后重试。", "リクエストが多すぎます。少し待って再試行してください。", "요청이 너무 많습니다. 잠시 후 다시 시도하세요.")
         "err_network" -> pick(context, "Connection interrupted. Check your internet and try again.", "اتصال اینترنت برقرار نیست یا قطع شد. شبکه را بررسی و دوباره تلاش کنید.", "انقطع الاتصال. تحقق من الإنترنت وأعد المحاولة.", "Bağlantı kesildi. İnternetinizi kontrol edip tekrar deneyin.", "Соединение прервано. Проверьте интернет и повторите.", "Verbindung unterbrochen. Bitte Internet prüfen.", "Connexion interrompue. Vérifiez votre réseau.", "Conexión interrumpida. Revisa tu internet.", "网络连接中断，请检查网络后重试。", "接続が中断されました。ネット環境を確認してください。", "연결이 끊어졌습니다. 인터넷을 확인하세요.")
         "err_auth" -> pick(context, "Your session expired. Please sign in again to continue.", "نشست کاربری شما منقضی شده است. لطفاً دوباره وارد شوید.", "انتهت جلستك. يرجى تسجيل الدخول مرة أخرى.", "Oturumunuz sona erdi. Tekrar giriş yapın.", "Сессия истекла. Войдите снова.", "Sitzung abgelaufen. Bitte erneut anmelden.", "Session expirée. Veuillez vous reconnecter.", "Tu sesión expiró. Vuelve a iniciar sesión.", "登录已过期，请重新登录。", "セッション切れです。再ログインしてください。", "세션이 만료되었습니다. 다시 로그인하세요.")
-        "err_server" -> pick(context, "Jeff is temporarily busy. Please try again shortly.", "سرور Jeff موقتاً شلوغ است. چند لحظه دیگر دوباره تلاش کنید.", "خادم Jeff مشغول مؤقتاً. حاول بعد قليل.", "Jeff geçici olarak meşgul. Kısa süre sonra tekrar deneyin.", "Сервер Jeff временно занят. Повторите позже.", "Jeff ist vorübergehend ausgelastet.", "Jeff est temporairement occupé.", "Jeff está ocupado temporalmente.", "Jeff 服务暂时繁忙，请稍后再试。", "Jeffは一時的に混み合っています。", "Jeff 서버가 일시적으로 혼잡합니다.")
+        "err_server" -> pick(context, "The AI service is temporarily unavailable. Please tap Retry to try again.", "اختلال موقتی در ارتباط با سرویس هوش مصنوعی رخ داد. لطفاً دوباره تلاش کنید.", "خدمة الذكاء الاصطناعي غير متاحة مؤقتاً. يرجى إعادة المحاولة.", "Yapay zekâ servisinde geçici bir sorun var. Lütfen tekrar deneyin.", "Сервис ИИ временно недоступен. Попробуйте ещё раз.", "Der KI-Dienst ist vorübergehend nicht erreichbar. Bitte erneut versuchen.", "Le service IA est temporairement indisponible. Veuillez réessayer.", "El servicio de IA no está disponible temporalmente. Reintenta.", "AI 服务暂时不可用，请点击重试。", "AIサービスが一時的に利用できません。再試行してください。", "AI 서비스를 일시적으로 사용할 수 없습니다. 다시 시도하세요.")
         "err_generic" -> pick(context, "Something went wrong. Please try again.", "مشکلی پیش آمد. لطفاً دوباره تلاش کنید.", "حدث خطأ ما. يرجى المحاولة مرة أخرى.", "Bir sorun oluştu. Lütfen tekrar deneyin.", "Что-то пошло не так. Повторите попытку.", "Etwas ist schiefgelaufen. Bitte erneut versuchen.", "Une erreur est survenue. Veuillez réessayer.", "Algo salió mal. Inténtalo de nuevo.", "出错了，请重试。", "エラーが発生しました。もう一度お試しください。", "문제가 발생했습니다. 다시 시도해 주세요.")
         "thinking_done_chat" -> pick(context, "Thought it through", "بررسی و جمع‌بندی شد", "تم التحليل", "Düşünüldü", "Продумано", "Durchdacht", "Réflexion terminée", "Analizado", "已完成思考", "思考完了", "사고 완료")
         "thinking_done_do" -> pick(context, "Completed steps", "مراحل کار انجام شد", "تم تنفيذ الخطوات", "Adımlar tamamlandı", "Шаги выполнены", "Schritte abgeschlossen", "Étapes terminées", "Pasos completados", "步骤已完成", "ステップ完了", "단계 완료")
@@ -239,37 +245,249 @@ object JeffModelMeta {
     fun tint(modelId: String): Color = Color(0xFF6B7280)
 }
 
-enum class JeffErrorKind { PLAN_LIMIT, RATE_LIMIT, NETWORK, AUTH, SERVER, GENERIC }
+enum class JeffErrorKind {
+    PLAN_LIMIT,
+    INSUFFICIENT_QUOTA,
+    FILE_TOO_LARGE,
+    UNSUPPORTED_MEDIA,
+    RATE_LIMIT,
+    STORAGE_FULL,
+    NETWORK,
+    AUTH,
+    SERVER,
+    GENERIC,
+}
+
+data class JeffErrorInfo(
+    val kind: JeffErrorKind,
+    val title: String,
+    val message: String,
+    val copyText: String,
+    val statusCode: Int? = null,
+    val errorCode: String? = null,
+)
 
 object JeffErrorPresenter {
-    fun classify(context: Context, raw: String?): Pair<JeffErrorKind, String> {
-        val msg = raw?.trim().orEmpty()
-        val lower = msg.lowercase(Locale.ROOT)
-        return when {
-            "402" in lower || "insufficient" in lower || "payment required" in lower || "quota" in lower ||
-                "topup" in lower || "top up" in lower || "cap reached" in lower || "plan limit" in lower ||
-                "اعتبار" in msg || "کیف پول" in msg || "شارژ" in msg ||
-                ("موجودی" in msg && ("کافی" in msg || "پایان" in msg || "تمام" in msg)) ||
-                ("سقف" in msg && "سهمیه" in msg) -> JeffErrorKind.PLAN_LIMIT to JeffI18n.t(context, "err_limit")
-            "429" in lower || "rate limit" in lower || "too many" in lower || "محدودیت" in msg ->
-                JeffErrorKind.RATE_LIMIT to JeffI18n.t(context, "err_rate")
-            "401" in lower || "403" in lower || "unauthorized" in lower || "invalid api key" in lower || "منقضی" in msg ->
-                JeffErrorKind.AUTH to JeffI18n.t(context, "err_auth")
+    private val TAG_RE = Regex("""\[\[JERR:(\d*)\|([A-Za-z0-9_.\-]*)\]\]""")
+    private val TIME_RE = Regex("""([0-9۰-۹٠-٩]{1,2}:[0-9۰-۹٠-٩]{2})""")
+    private val HTTP_PREFIX_RE = Regex("""^HTTP\s+\d{3}\s*:\s*""", RegexOption.IGNORE_CASE)
+    private val WRAPPER_PREFIX_RE = Regex("""^(Invalid API key|Unknown error)\s*:\s*""", RegexOption.IGNORE_CASE)
+
+    private val BOILERPLATE_LOWER = setOf(
+        "unauthorized", "invalid api key", "invalid_api_key", "authentication failed",
+        "insufficient quota", "insufficient_quota", "insufficient credit", "payment required",
+        "upgrade required", "upgrade_required", "plan restricted", "plan_restricted", "forbidden",
+        "file too large", "file_too_large", "payload too large", "context_length_exceeded",
+        "unsupported media type", "unsupported_media_type", "unsupported file format",
+        "rate limit exceeded", "rate_limit_exceeded", "too many requests", "rate limited",
+        "storage full", "storage_full", "insufficient storage",
+        "model unavailable", "model_unavailable", "upstream error", "upstream_error",
+        "bad gateway", "service unavailable", "internal server error",
+        "server error", "error", "unknown error", "response.failed with no error detail",
+    )
+
+    fun encode(statusCode: Int?, errorCode: String?, message: String): String {
+        val clean = message.trim()
+        val sc = statusCode?.takeIf { it > 0 }?.toString().orEmpty()
+        val ec = errorCode?.trim().orEmpty().replace(Regex("""[^A-Za-z0-9_.\-]"""), "")
+        if (sc.isEmpty() && ec.isEmpty()) return clean
+        return "[[JERR:$sc|$ec]]$clean"
+    }
+
+    fun cleanMessage(raw: String?): String {
+        val stripped = raw.orEmpty().replace(TAG_RE, "").trim()
+        return stripped.replace(WRAPPER_PREFIX_RE, "").trim()
+    }
+
+    private fun hasArabicScript(s: String): Boolean = s.any { it.code in 0x0600..0x06FF }
+
+    private fun toAsciiDigits(s: String): String = buildString(s.length) {
+        for (ch in s) {
+            when (ch.code) {
+                in 0x06F0..0x06F9 -> append(('0'.code + (ch.code - 0x06F0)).toChar())
+                in 0x0660..0x0669 -> append(('0'.code + (ch.code - 0x0660)).toChar())
+                else -> append(ch)
+            }
+        }
+    }
+
+    private fun isJunkOrHtml(msg: String): Boolean {
+        if (msg.isBlank()) return true
+        val l = msg.lowercase(Locale.ROOT)
+        if (l.startsWith("<!doctype") || l.startsWith("<html") || l.contains("<html") || l.contains("</body>")) return true
+        if (l.startsWith("{") && l.endsWith("}")) return true
+        if (HTTP_PREFIX_RE.containsMatchIn(msg)) return true
+        return false
+    }
+
+    private fun pickDisplayBody(
+        context: Context,
+        serverBody: String,
+        fallbackKey: String,
+        allowServerOverride: Boolean = true,
+    ): String {
+        val fallback = JeffI18n.t(context, fallbackKey)
+        if (!allowServerOverride || isJunkOrHtml(serverBody)) return fallback
+        val clean = serverBody.trim()
+        val lower = clean.lowercase(Locale.ROOT).trimEnd('.', '!', '؟')
+        if (lower in BOILERPLATE_LOWER) return fallback
+        val lang = JeffI18n.langCode(context)
+        val serverIsFa = hasArabicScript(clean)
+        if (lang == "fa" || lang == "ar") {
+            return if (serverIsFa) clean else clean
+        }
+        // Non-Persian/Arabic UI: if server returned Persian prose, keep fallback (+ reset time if present)
+        if (serverIsFa) {
+            if (fallbackKey == "err_rate") {
+                val timeHit = TIME_RE.find(clean)?.groupValues?.getOrNull(1)
+                if (!timeHit.isNullOrBlank()) {
+                    val t = toAsciiDigits(timeHit)
+                    return JeffI18n.pick(
+                        context,
+                        "Rate limit reached. Resets at $t.",
+                        fallback,
+                        fallback,
+                        "Limite ulaşıldı. Sıfırlama: $t.",
+                        "Лимит исчерпан. Сброс в $t.",
+                        "Limit erreicht. Zurückgesetzt um $t.",
+                        "Limite atteinte. Réinitialisation à $t.",
+                        "Límite alcanzado. Se restablece a las $t.",
+                        "已达请求上限，将于 $t 重置。",
+                        "上限に達しました。$t にリセットされます。",
+                        "한도에 도달했습니다. $t 에 초기화됩니다.",
+                    )
+                }
+            }
+            return fallback
+        }
+        return clean
+    }
+
+    fun titleFor(context: Context, kind: JeffErrorKind): String = when (kind) {
+        JeffErrorKind.PLAN_LIMIT -> JeffI18n.pick(context, "Upgrade Required", "نیاز به ارتقای پلن", "ترقية مطلوبة", "Yükseltme Gerekli", "Нужно улучшить тариф", "Upgrade erforderlich", "Mise à niveau requise", "Mejora requerida", "需要升级方案", "アップグレードが必要", "업그레이드 필요")
+        JeffErrorKind.INSUFFICIENT_QUOTA -> JeffI18n.pick(context, "Insufficient Credits", "اعتبار کیف پول کافی نیست", "الرصيد غير كافٍ", "Yetersiz Bakiye", "Недостаточно средств", "Guthaben aufgebraucht", "Solde insuffisant", "Crédito insuficiente", "余额不足", "残高不足", "크레딧 부족")
+        JeffErrorKind.FILE_TOO_LARGE -> JeffI18n.pick(context, "File or Message Too Large", "حجم فایل یا پیام بیش از حد مجاز", "الحجم أكبر من المسموح", "Boyut Sınırı Aşıldı", "Превышен размер", "Datei zu groß", "Fichier trop volumineux", "Archivo demasiado grande", "内容过大", "サイズ超過", "용량 초과")
+        JeffErrorKind.UNSUPPORTED_MEDIA -> JeffI18n.pick(context, "Unsupported File Format", "فرمت فایل پشتیبانی نمی‌شود", "صيغة ملف غير مدعومة", "Desteklenmeyen Format", "Неподдерживаемый формат", "Nicht unterstütztes Format", "Format non pris en charge", "Formato no compatible", "不支持的文件格式", "未対応の形式", "지원되지 않는 형식")
+        JeffErrorKind.RATE_LIMIT -> JeffI18n.pick(context, "Rate Limit Reached", "محدودیت سرعت درخواست", "تم بلوغ حد الطلبات", "İstek Sınırına Ulaşıldı", "Лимит запросов", "Anfragelimit erreicht", "Limite de requêtes", "Límite alcanzado", "请求频率受限", "レート制限", "요청 한도 초과")
+        JeffErrorKind.STORAGE_FULL -> JeffI18n.pick(context, "Storage Temporarily Full", "حافظه سرور موقتاً پر است", "التخزين ممتلئ مؤقتاً", "Depolama Geçici Olarak Dolu", "Хранилище переполнено", "Speicher vorübergehend voll", "Stockage saturé", "Almacenamiento lleno", "存储空间暂时已满", "サーバー容量混雑", "저장 공간 혼잡")
+        JeffErrorKind.AUTH -> JeffI18n.pick(context, "Session Expired", "نشست کاربری منقضی شد", "انتهت الجلسة", "Oturum Süresi Doldu", "Сессия истекла", "Sitzung abgelaufen", "Session expirée", "Sesión expirada", "登录已过期", "セッション切れ", "세션 만료")
+        JeffErrorKind.NETWORK -> JeffI18n.pick(context, "Connection Issue", "مشکل در اتصال اینترنت", "مشكلة في الاتصال", "Bağlantı Sorunu", "Проблема с сетью", "Verbindungsproblem", "Problème de connexion", "Problema de conexión", "网络连接问题", "接続エラー", "연결 문제")
+        JeffErrorKind.SERVER -> JeffI18n.pick(context, "Temporary Service Issue", "اختلال موقت در سرویس", "خلل مؤقت في الخدمة", "Geçici Servis Sorunu", "Временный сбой сервиса", "Vorübergehender Fehler", "Problème temporaire", "Problema temporal", "服务暂时异常", "一時的なサービス障害", "일시적 서비스 오류")
+        JeffErrorKind.GENERIC -> JeffI18n.pick(context, "Request Failed", "انجام درخواست ناموفق بود", "تعذر تنفيذ الطلب", "İstek Başarısız", "Ошибка запроса", "Anfrage fehlgeschlagen", "Échec de la requête", "Error en la solicitud", "请求失败", "リクエスト失敗", "요청 실패")
+    }
+
+    fun inferStatusFromCode(errorCode: String?): Int? = when (errorCode?.trim()?.lowercase(Locale.ROOT)) {
+        "invalid_api_key", "unauthorized", "session_expired" -> 401
+        "insufficient_quota", "payment_required" -> 402
+        "upgrade_required", "plan_restricted" -> 403
+        "file_too_large", "context_length_exceeded", "payload_too_large" -> 413
+        "unsupported_media_type" -> 415
+        "rate_limit_exceeded", "too_many_requests" -> 429
+        "storage_full", "insufficient_storage" -> 507
+        "model_unavailable", "upstream_error", "service_unavailable", "bad_gateway" -> 503
+        else -> null
+    }
+
+    fun present(context: Context, raw: String?): JeffErrorInfo {
+        val original = raw?.trim().orEmpty()
+        val matches = TAG_RE.findAll(original).toList()
+        val lastTag = matches.lastOrNull()
+        val taggedStatus = lastTag?.groupValues?.getOrNull(1)?.toIntOrNull()
+        val taggedCode = lastTag?.groupValues?.getOrNull(2)?.lowercase(Locale.ROOT)?.takeIf { it.isNotEmpty() }
+        val status = taggedStatus ?: inferStatusFromCode(taggedCode)
+
+        // Remove all tags and keep the last meaningful line when fallback trail precedes it
+        val strippedAll = original.replace(TAG_RE, "").trim()
+        val unwrapped = strippedAll.replace(WRAPPER_PREFIX_RE, "").trim()
+        val bodyCandidate = if (unwrapped.contains("\n")) {
+            val tail = unwrapped.substringAfterLast('\n').trim()
+            if (tail.isNotEmpty() && !tail.startsWith("⚠")) tail else unwrapped
+        } else {
+            unwrapped
+        }
+        val lower = bodyCandidate.lowercase(Locale.ROOT)
+
+        // 1. Structured server status/code takes absolute priority
+        val kindAndKey: Pair<JeffErrorKind, String>? = when {
+            status == 401 || taggedCode == "invalid_api_key" ->
+                JeffErrorKind.AUTH to "err_auth"
+            status == 402 || taggedCode == "insufficient_quota" ->
+                JeffErrorKind.INSUFFICIENT_QUOTA to "err_quota"
+            status == 403 || taggedCode == "upgrade_required" || taggedCode == "plan_restricted" ->
+                if ("suspended" in lower || "مسدود" in bodyCandidate || "banned" in lower) {
+                    JeffErrorKind.AUTH to "err_auth"
+                } else {
+                    JeffErrorKind.PLAN_LIMIT to "err_limit"
+                }
+            status == 413 || taggedCode == "file_too_large" || taggedCode == "context_length_exceeded" ->
+                JeffErrorKind.FILE_TOO_LARGE to "err_file_large"
+            status == 415 || taggedCode == "unsupported_media_type" ->
+                JeffErrorKind.UNSUPPORTED_MEDIA to "err_unsupported"
+            status == 429 || taggedCode == "rate_limit_exceeded" ->
+                JeffErrorKind.RATE_LIMIT to "err_rate"
+            status == 507 || taggedCode == "storage_full" ->
+                JeffErrorKind.STORAGE_FULL to "err_storage"
+            (status == 500 || status == 502 || status == 503 || status == 504 || status == 529) || taggedCode == "model_unavailable" || taggedCode == "upstream_error" ->
+                JeffErrorKind.SERVER to "err_server"
+            else -> null
+        }
+
+        if (kindAndKey != null) {
+            val (kind, fk) = kindAndKey
+            val display = pickDisplayBody(context, bodyCandidate, fk)
+            val copy = bodyCandidate.takeIf { !isJunkOrHtml(it) } ?: display
+            return JeffErrorInfo(kind, titleFor(context, kind), display, copy, status, taggedCode)
+        }
+
+        // 2. Fallback heuristic for legacy / untagged errors
+        val fallbackPair: Pair<JeffErrorKind, String> = when {
+            "insufficient_quota" in lower || "402" in lower || "payment required" in lower ||
+                "اعتبار" in bodyCandidate || "کیف پول" in bodyCandidate || "شارژ" in bodyCandidate ||
+                ("موجودی" in bodyCandidate && ("کافی" in bodyCandidate || "پایان" in bodyCandidate || "تمام" in bodyCandidate)) ->
+                JeffErrorKind.INSUFFICIENT_QUOTA to pickDisplayBody(context, bodyCandidate, "err_quota")
+            "upgrade_required" in lower || "plan_restricted" in lower || "plan limit" in lower ||
+                "403" in lower || "پلن فعلی" in bodyCandidate || ("سقف" in bodyCandidate && "سهمیه" in bodyCandidate) ->
+                JeffErrorKind.PLAN_LIMIT to pickDisplayBody(context, bodyCandidate, "err_limit")
+            "file_too_large" in lower || "413" in lower || "context_length_exceeded" in lower ||
+                "حجم فایل" in bodyCandidate || "سقف مجاز" in bodyCandidate ->
+                JeffErrorKind.FILE_TOO_LARGE to pickDisplayBody(context, bodyCandidate, "err_file_large")
+            "unsupported_media_type" in lower || "415" in lower || "فرمت فایل" in bodyCandidate ->
+                JeffErrorKind.UNSUPPORTED_MEDIA to pickDisplayBody(context, bodyCandidate, "err_unsupported")
+            "storage_full" in lower || "507" in lower || "ترافیک فایل" in bodyCandidate ->
+                JeffErrorKind.STORAGE_FULL to pickDisplayBody(context, bodyCandidate, "err_storage")
+            "429" in lower || "rate limit" in lower || "rate_limit" in lower || "too many" in lower ||
+                "بازنشانی" in bodyCandidate || "محدودیت" in bodyCandidate ->
+                JeffErrorKind.RATE_LIMIT to pickDisplayBody(context, bodyCandidate, "err_rate")
+            "401" in lower || "invalid_api_key" in lower || "invalid api key" in lower || "unauthorized" in lower || "منقضی" in bodyCandidate ->
+                JeffErrorKind.AUTH to pickDisplayBody(context, bodyCandidate, "err_auth")
             "timeout" in lower || "timed out" in lower || "offline" in lower || "network" in lower ||
-                "ssl" in lower || "dns" in lower || "اینترنت" in msg || "شبکه" in msg || "اتصال" in msg ->
+                "ssl" in lower || "dns" in lower || "اینترنت" in bodyCandidate || "شبکه" in bodyCandidate || "اتصال" in bodyCandidate ->
                 JeffErrorKind.NETWORK to JeffI18n.t(context, "err_network")
-            "ترافیک" in msg || "سقف" in msg || "محدود" in msg -> JeffErrorKind.RATE_LIMIT to JeffI18n.t(context, "err_rate")
-            "مدل الان در دسترس" in msg || "پاسخی از سمت سرور" in msg || "500" in lower || "502" in lower || "503" in lower || "504" in lower ||
-                "overloaded" in lower || "unavailable" in lower || "در دسترس نیست" in msg || "شلوغ" in msg ->
-                JeffErrorKind.SERVER to JeffI18n.t(context, "err_server")
+            "مدل الان در دسترس" in bodyCandidate || "پاسخی از سمت سرور" in bodyCandidate || "500" in lower || "502" in lower || "503" in lower || "504" in lower ||
+                "overloaded" in lower || "unavailable" in lower || "upstream_error" in lower || "در دسترس نیست" in bodyCandidate || "شلوغ" in bodyCandidate ->
+                JeffErrorKind.SERVER to pickDisplayBody(context, bodyCandidate, "err_server")
             "missing required" in lower || "file_write requires" in lower ->
                 JeffErrorKind.GENERIC to JeffI18n.pick(
                     context,
                     "Report draft was incomplete — tap Retry to continue cleanly.",
                     "پیش‌نویس گزارش کامل دریافت نشد — برای ادامه روی تلاش مجدد بزنید.",
                 )
-            else -> JeffErrorKind.GENERIC to JeffI18n.t(context, "err_generic")
+            else -> {
+                val msg = if (!isJunkOrHtml(bodyCandidate) && bodyCandidate.length in 4..420) {
+                    pickDisplayBody(context, bodyCandidate, "err_generic")
+                } else {
+                    JeffI18n.t(context, "err_generic")
+                }
+                JeffErrorKind.GENERIC to msg
+            }
         }
+        val copy = bodyCandidate.takeIf { !isJunkOrHtml(it) } ?: fallbackPair.second
+        return JeffErrorInfo(fallbackPair.first, titleFor(context, fallbackPair.first), fallbackPair.second, copy, status, taggedCode)
+    }
+
+    fun classify(context: Context, raw: String?): Pair<JeffErrorKind, String> {
+        val info = present(context, raw)
+        return info.kind to info.message
     }
 }
 
@@ -554,7 +772,9 @@ fun isInsufficientCreditError(raw: String?): Boolean {
     val msg = raw?.trim().orEmpty()
     if (msg.isEmpty()) return false
     val lower = msg.lowercase(Locale.ROOT)
-    return "insufficient_quota" in lower || "insufficient" in lower || "402" in lower ||
+    return "insufficient_quota" in lower || "upgrade_required" in lower || "plan_restricted" in lower ||
+        "jerr:402|" in lower || "jerr:403|" in lower ||
+        "insufficient" in lower || "402" in lower ||
         "payment required" in lower || "quota" in lower || "topup" in lower || "top up" in lower ||
         "cap reached" in lower || "plan limit" in lower || "اعتبار" in msg || "کیف پول" in msg || "شارژ" in msg ||
         ("موجودی" in msg && ("کافی" in msg || "پایان" in msg || "تمام" in msg))

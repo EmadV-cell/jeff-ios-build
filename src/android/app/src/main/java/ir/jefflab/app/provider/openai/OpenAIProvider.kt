@@ -547,9 +547,16 @@ class OpenAIProvider private constructor(
         // configuration. Send NO auth header rather than a malformed
         // `Authorization: Bearer ` / empty `api-key:` — strict gateways
         // reject the empty form, an absent header is universally fine.
-        if (token.isEmpty()) this
-        else if (isAzure) header("api-key", token)
-        else header("Authorization", "Bearer $token")
+        run {
+            val base = if (ir.jefflab.app.jeff.JeffLabAuthManager.isJeffUrl(basePath)) {
+                header("Accept-Language", ir.jefflab.app.jeff.JeffLabAuthManager.preferredLangHeader())
+            } else {
+                this
+            }
+            if (token.isEmpty()) base
+            else if (isAzure) base.header("api-key", token)
+            else base.header("Authorization", "Bearer $token")
+        }
 
     /**
      * Build the request URL for Azure OpenAI, mirroring the official AzureOpenAI
@@ -1466,7 +1473,16 @@ class OpenAIProvider private constructor(
                             // self-heal, silent cross-model fallback on a pinned session).
                             // That code is the request-too-big 400 in all but transport.
                             val status = if (code == "context_length_exceeded") 400 else null
-                            throw LLMError.ProviderError(message, httpStatus = status)
+                            val errStatus = ir.jefflab.app.ui.jeff.JeffErrorPresenter.inferStatusFromCode(code) ?: status
+                            val taggedMsg = if (code != "unknown") {
+                                ir.jefflab.app.ui.jeff.JeffErrorPresenter.encode(errStatus, code, message)
+                            } else {
+                                message
+                            }
+                            if (errStatus == 401 && ir.jefflab.app.jeff.JeffLabAuthManager.isJeffUrl(basePath)) {
+                                ir.jefflab.app.jeff.JeffLabAuthManager.handleSessionExpired(reason = message)
+                            }
+                            throw LLMError.ProviderError(taggedMsg, httpStatus = status)
                         }
                         type == "response.incomplete" -> {
                             // [T-responses-terminal-events] The server ended the
@@ -1623,9 +1639,13 @@ class OpenAIProvider private constructor(
                     // Check for inline error (OpenRouter sends error inside SSE with empty choices)
                     val inlineError = event.optJSONObject("error")
                     if (inlineError != null) {
-                        val code = inlineError.optInt("code", 0)
-                        val msg = inlineError.optString("message", "Unknown SSE error")
-                        val err = mapHttpError(code, event.toString())
+                        val rawCodeObj = inlineError.opt("code")
+                        val numericCode = when (rawCodeObj) {
+                            is Number -> rawCodeObj.toInt()
+                            is String -> rawCodeObj.toIntOrNull() ?: 0
+                            else -> 0
+                        }
+                        val err = mapHttpError(numericCode, event.toString())
                         throw err
                     }
                     val choices = event.optJSONArray("choices")
@@ -4144,51 +4164,79 @@ class OpenAIProvider private constructor(
         ir.jefflab.app.usage.ProviderUsageParser.openAIResponses(usage).toLLMUsage()
 
     private fun mapHttpError(statusCode: Int, body: String): LLMError {
-        val extracted = try {
+        var extracted = ""
+        var errCode = ""
+        try {
             val json = JSONObject(body)
             val error = json.optJSONObject("error")
+            errCode = error?.safeOptString("code", "")?.trim().orEmpty()
+                .ifEmpty { json.optString("code", "").trim() }
             val m1 = error?.safeOptString("message", "")?.trim().orEmpty()
             val m2 = json.optString("detail", "").trim()
             val m3 = json.optString("message", "").trim()
-            when {
+            extracted = when {
                 m1.isNotEmpty() -> m1
                 m2.isNotEmpty() -> m2
                 m3.isNotEmpty() -> m3
                 else -> ""
             }
         } catch (_: Exception) {
-            ""
+            extracted = ""
+            errCode = ""
         }
 
-        if (statusCode == 401 || statusCode == 403) {
-            return if (extracted.isNotEmpty()) {
-                LLMError.ProviderError(extracted, httpStatus = statusCode)
+        val effectiveStatus = if (statusCode > 0) {
+            statusCode
+        } else {
+            ir.jefflab.app.ui.jeff.JeffErrorPresenter.inferStatusFromCode(errCode) ?: statusCode
+        }
+        val cleanBase = extracted.ifBlank {
+            if (effectiveStatus > 0) "HTTP $effectiveStatus: ${body.take(500)}" else body.take(500)
+        }
+        val taggedMessage = if (effectiveStatus > 0 || errCode.isNotEmpty()) {
+            ir.jefflab.app.ui.jeff.JeffErrorPresenter.encode(
+                effectiveStatus.takeIf { it > 0 },
+                errCode,
+                extracted,
+            )
+        } else {
+            cleanBase
+        }
+
+        if (effectiveStatus == 401 || errCode.equals("invalid_api_key", ignoreCase = true)) {
+            if (ir.jefflab.app.jeff.JeffLabAuthManager.isJeffUrl(basePath)) {
+                ir.jefflab.app.jeff.JeffLabAuthManager.handleSessionExpired(reason = extracted.ifBlank { null })
+            }
+            return if (extracted.isNotEmpty() || errCode.isNotEmpty()) {
+                LLMError.ProviderError(taggedMessage, httpStatus = 401)
             } else {
-                LLMError.InvalidApiKey()
+                LLMError.InvalidApiKey(taggedMessage)
             }
         }
-        if (statusCode == 429) {
-            return if (extracted.isNotEmpty()) {
-                LLMError.ProviderError(extracted, httpStatus = 429)
+        if (effectiveStatus == 402 || effectiveStatus == 403 || effectiveStatus == 413 || effectiveStatus == 415 || effectiveStatus == 507) {
+            return LLMError.ProviderError(taggedMessage, httpStatus = effectiveStatus)
+        }
+        if (effectiveStatus == 429 || errCode.equals("rate_limit_exceeded", ignoreCase = true)) {
+            return if (extracted.isNotEmpty() || errCode.isNotEmpty()) {
+                LLMError.ProviderError(taggedMessage, httpStatus = 429)
             } else {
                 LLMError.RateLimited()
             }
         }
 
-        val message = extracted.ifBlank { "HTTP $statusCode: ${body.take(500)}" }
-
-        if (statusCode == 503 && extracted.isNotEmpty()) {
-            return LLMError.ProviderError(message, httpStatus = statusCode)
+        val finalMsg = if (extracted.isNotEmpty() || errCode.isNotEmpty()) taggedMessage else cleanBase
+        if (effectiveStatus == 503 && extracted.isNotEmpty()) {
+            return LLMError.ProviderError(finalMsg, httpStatus = effectiveStatus)
         }
 
         val transientCodes = setOf(500, 502, 503, 504, 529)
-        if (statusCode in transientCodes) {
-            if (statusCode == 503 && (body.contains("no_available_providers") || body.contains("model_not_found"))) {
-                return LLMError.ProviderError(message, httpStatus = statusCode)
+        if (effectiveStatus in transientCodes) {
+            if (effectiveStatus == 503 && (body.contains("no_available_providers") || body.contains("model_not_found") || errCode == "model_unavailable")) {
+                return LLMError.ProviderError(finalMsg, httpStatus = effectiveStatus)
             }
-            return LLMError.TransientError(message, httpStatus = statusCode)
+            return LLMError.TransientError(finalMsg, httpStatus = effectiveStatus)
         }
-        return LLMError.ProviderError(message, httpStatus = statusCode)
+        return LLMError.ProviderError(finalMsg, httpStatus = effectiveStatus.takeIf { it > 0 })
     }
 
     private fun mapError(error: Throwable): LLMError {

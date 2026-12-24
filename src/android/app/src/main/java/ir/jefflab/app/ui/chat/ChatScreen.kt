@@ -2663,14 +2663,27 @@ fun ChatScreen(
     }
     LaunchedEffect(error) {
         error?.let { msg ->
-            val isCreditErr = ir.jefflab.app.ui.jeff.isInsufficientCreditError(msg)
+            val info = ir.jefflab.app.ui.jeff.JeffErrorPresenter.present(context, msg)
+            val isQuota = info.kind == ir.jefflab.app.ui.jeff.JeffErrorKind.INSUFFICIENT_QUOTA
+            val isUpgrade = info.kind == ir.jefflab.app.ui.jeff.JeffErrorKind.PLAN_LIMIT
+            val isAuth = info.kind == ir.jefflab.app.ui.jeff.JeffErrorKind.AUTH
+            val action = when {
+                isQuota -> ir.jefflab.app.ui.jeff.JeffI18n.t(context, "add_credits")
+                isUpgrade -> ir.jefflab.app.ui.jeff.JeffI18n.t(context, "upgrade")
+                isAuth -> ir.jefflab.app.ui.jeff.JeffI18n.t(context, "sign_in_again")
+                else -> null
+            }
             val snkRes = snackbarHostState.showSnackbar(
-                message = ir.jefflab.app.ui.jeff.JeffErrorPresenter.classify(context, msg).second,
-                actionLabel = if (isCreditErr) ir.jefflab.app.ui.jeff.JeffI18n.t(context, "upgrade") else null,
-                duration = if (isCreditErr) androidx.compose.material3.SnackbarDuration.Long else androidx.compose.material3.SnackbarDuration.Short,
+                message = info.message,
+                actionLabel = action,
+                duration = if (action != null) androidx.compose.material3.SnackbarDuration.Long else androidx.compose.material3.SnackbarDuration.Short,
             )
             if (snkRes == androidx.compose.material3.SnackbarResult.ActionPerformed) {
-                showJeffChargeFromSnackbar = true
+                if (isAuth) {
+                    ir.jefflab.app.jeff.JeffLabAuthManager.handleSessionExpired(context, info.message)
+                } else {
+                    showJeffChargeFromSnackbar = true
+                }
             }
             viewModel.clearError()
         }

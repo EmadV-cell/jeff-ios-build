@@ -571,11 +571,12 @@ extension AIChatViewModel {
             } catch {
                 await MainActor.run { [weak self] in
                     guard let self, let i = self.attachments.firstIndex(where: { $0.id == attachmentId }) else { return }
-                    let msg = error.localizedDescription
+                    let rawMsg = error.localizedDescription
+                    let cleanMsg = JeffErrorPresenter.cleanMessage(rawMsg)
                     self.attachments[i].uploadState = .failed
                     self.attachments[i].uploadProgress = 0
-                    self.attachments[i].uploadError = msg
-                    self.errorMessage = msg
+                    self.attachments[i].uploadError = cleanMsg
+                    self.errorMessage = rawMsg
                 }
             }
         }

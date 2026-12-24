@@ -121,22 +121,46 @@ extension AIChatView {
         // description last — so two lines only ever showed the trail and clipped
         // the reason. With a multi-line body the icon and the dismiss button must
         // sit at the top rather than float against the vertical centre.
+        let info = JeffErrorPresenter.present(error)
         let w = JeffLabAuthManager.shared.wallet
         let isAdmin = JeffLabAuthManager.shared.user?.role.lowercased() == "admin"
         let walletEmpty = (w != nil && !isAdmin && !(w?.isPaidCustomer ?? false) && (w?.balanceToman ?? 0) <= 0)
-        let showChargeAction = JeffLabAuthManager.isInsufficientCreditError(error) || walletEmpty
+        let isUpgrade = info.kind == .planLimit
+        let isQuota = info.kind == .insufficientQuota || (walletEmpty && info.kind != .auth && info.kind != .fileTooLarge && info.kind != .unsupportedMedia && info.kind != .storageFull)
+        let isAuth = info.kind == .auth
+        let isWarning = info.kind == .rateLimit || info.kind == .fileTooLarge || info.kind == .unsupportedMedia || info.kind == .storageFull
+        let accent: Color = {
+            if isUpgrade || isQuota || info.kind == .rateLimit {
+                return Color(red: 0xE6/255, green: 0xB8/255, blue: 0x5C/255)
+            }
+            if isWarning { return Color.orange }
+            return Color.red
+        }()
+        let iconName: String = {
+            if isUpgrade { return "sparkles.rectangle.stack.fill" }
+            if isQuota { return "creditcard.fill" }
+            if isAuth { return "lock.circle.fill" }
+            if isWarning { return "exclamationmark.circle.fill" }
+            return "exclamationmark.triangle.fill"
+        }()
 
         return VStack(alignment: .leading, spacing: 8) {
-            HStack(alignment: .top, spacing: 6) {
-                Image(systemName: "exclamationmark.triangle.fill")
-                    .font(.caption)
-                    .foregroundStyle(.red)
-                Text(error)
-                    .font(.caption)
-                    .foregroundStyle(.red)
-                    .lineLimit(8)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .textSelection(.enabled)
+            HStack(alignment: .top, spacing: 8) {
+                Image(systemName: iconName)
+                    .font(.system(size: 14, weight: .semibold))
+                    .foregroundStyle(accent)
+                    .padding(.top, 1)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(info.title)
+                        .font(.caption.weight(.bold))
+                        .foregroundStyle(accent)
+                    Text(info.message)
+                        .font(.caption)
+                        .foregroundStyle(ChatColors.primaryText.opacity(0.92))
+                        .lineLimit(8)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .textSelection(.enabled)
+                }
                 Spacer()
                 Button { vm.errorMessage = nil } label: {
                     Image(systemName: "xmark")
@@ -147,14 +171,14 @@ extension AIChatView {
                 .accessibilityLabel(Text("Dismiss error", comment: "VoiceOver label for the button that dismisses the error banner"))
             }
 
-            if showChargeAction {
+            if isUpgrade || isQuota {
                 Button {
                     showJeffChargeSheet = true
                 } label: {
                     HStack(spacing: 6) {
-                        Image(systemName: "creditcard.fill")
+                        Image(systemName: isQuota ? "creditcard.fill" : "arrow.up.circle.fill")
                             .font(.caption.weight(.bold))
-                        Text(JeffL10n.t("Charge Your Account", fa: "شارژ حساب کاربری"))
+                        Text(isQuota ? JeffErrorPresenter.addCreditsLabel() : JeffI18n.t("upgrade"))
                             .font(.caption.bold())
                     }
                     .foregroundStyle(Color(red: 0x0D/255, green: 0x15/255, blue: 0x1C/255))
@@ -163,11 +187,31 @@ extension AIChatView {
                     .background(Color(red: 0xE6/255, green: 0xB8/255, blue: 0x5C/255), in: RoundedRectangle(cornerRadius: 10))
                 }
                 .buttonStyle(.plain)
+            } else if isAuth {
+                Button {
+                    vm.errorMessage = nil
+                    Task { @MainActor in
+                        JeffLabAuthManager.shared.handleSessionExpired(reason: info.message)
+                    }
+                } label: {
+                    HStack(spacing: 6) {
+                        Image(systemName: "lock.fill")
+                            .font(.caption.weight(.bold))
+                        Text(JeffErrorPresenter.signInAgainLabel())
+                            .font(.caption.bold())
+                    }
+                    .foregroundStyle(.white)
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 8)
+                    .background(Color.red, in: RoundedRectangle(cornerRadius: 10))
+                }
+                .buttonStyle(.plain)
             }
         }
+        .environment(\.layoutDirection, JeffI18n.isRTL ? .rightToLeft : .leftToRight)
         .contentShape(Rectangle())
         .onLongPressGesture {
-            UIPasteboard.general.string = error
+            UIPasteboard.general.string = info.copyText
             let generator = UINotificationFeedbackGenerator()
             generator.notificationOccurred(.success)
         }

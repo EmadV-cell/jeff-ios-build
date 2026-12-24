@@ -352,9 +352,19 @@ final class OpenAIAgentProvider: AgentProvider {
 
                         // Check for error in SSE stream (OpenRouter / proxy providers)
                         if let error = event["error"] as? [String: Any] {
-                            let message = error["message"] as? String ?? "Unknown streaming error"
+                            let message = (error["message"] as? String ?? "Unknown streaming error").trimmingCharacters(in: .whitespacesAndNewlines)
+                            var errCode = ""
+                            var errStatus: Int? = nil
+                            if let cs = error["code"] as? String {
+                                errCode = cs.trimmingCharacters(in: .whitespacesAndNewlines)
+                                errStatus = JeffErrorPresenter.inferStatus(fromCode: errCode)
+                            } else if let ci = error["code"] as? Int {
+                                errStatus = ci
+                                errCode = String(ci)
+                            }
+                            let tagged = JeffErrorPresenter.encode(status: errStatus, code: errCode, message: message)
                             logger.error("SSE stream error: \(message)")
-                            throw LLMError.providerError(message: message)
+                            throw LLMError.providerError(message: tagged)
                         }
 
                         // [T-agent-model-identity] Every chunk carries the served
