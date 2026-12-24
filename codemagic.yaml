@@ -79,36 +79,34 @@ workflows:
         mkdir -p build
         set +e
         xcodebuild \
-          -project src/ios/JeffLab.xcodeproj \
-          -scheme JeffLab \
-          -configuration Release \
-          -sdk iphoneos \
-          -destination 'generic/platform=iOS' \
-          -derivedDataPath build/DerivedData \
-          -skipPackagePluginValidation \
-          -skipMacroValidation \
-          CODE_SIGNING_ALLOWED=NO \
-          CODE_SIGNING_REQUIRED=NO \
-          CODE_SIGN_IDENTITY="" \
-          DEVELOPMENT_TEAM="" \
-          COMPILER_INDEX_STORE_ENABLE=NO \
-          DEPLOYMENT_POSTPROCESSING=YES \
-          COPY_PHASE_STRIP=YES \
-          STRIP_INSTALLED_PRODUCTS=YES \
-          STRIP_STYLE=all \
-          STRIP_SWIFT_SYMBOLS=YES \
-          DEAD_CODE_STRIPPING=YES \
-          ENABLE_TESTABILITY=NO \
-          ENABLE_PREVIEWS=NO \
-          GCC_SYMBOLS_PRIVATE_EXTERN=YES \
-          GCC_GENERATE_DEBUGGING_SYMBOLS=NO \
-          SWIFT_COMPILATION_MODE=wholemodule \
-          build > build/xcodebuild.log 2>&1
+                    -project src/ios/JeffLab.xcodeproj \
+                    -scheme JeffLab \
+                    -configuration Release \
+                    -sdk iphoneos \
+                    -destination 'generic/platform=iOS' \
+                    -derivedDataPath build/DerivedData \
+                    -skipPackagePluginValidation \
+                    -skipMacroValidation \
+                    CODE_SIGNING_ALLOWED=NO \
+                    CODE_SIGNING_REQUIRED=NO \
+                    CODE_SIGN_IDENTITY="" \
+                    DEVELOPMENT_TEAM="" \
+                    COMPILER_INDEX_STORE_ENABLE=NO \
+                    COPY_PHASE_STRIP=YES \
+                    STRIP_INSTALLED_PRODUCTS=YES \
+                    STRIP_STYLE=non-global \
+                    DEAD_CODE_STRIPPING=YES \
+                    GCC_GENERATE_DEBUGGING_SYMBOLS=NO \
+                    build
+
+              - name: Package JeffLab-iOS-Release.ipa
+                run: |
+                  set -euo pipefail > build/xcodebuild.log 2>&1
         XC_STATUS=$?
         set -e
         if [ "$XC_STATUS" -ne 0 ]; then
-          echo "=== XCODEBUILD ERRORS ==="
-          grep -n -C 2 "error:" build/xcodebuild.log | tail -n 120 || tail -n 120 build/xcodebuild.log
+          echo "=== XCODEBUILD FAILED (last 120 lines) ==="
+          tail -n 120 build/xcodebuild.log
           exit "$XC_STATUS"
         fi
         tail -n 25 build/xcodebuild.log
