@@ -1664,7 +1664,7 @@ final class OpenAIAgentProvider: AgentProvider {
                     let hasEcho = msg.parts.contains { part in
                         switch part {
                         case .text(let s): return !s.isEmpty
-                        case .toolUse, .imageData: return true
+                        case .toolUse, .imageData, .fileRef: return true
                         case .toolResult: return false
                         }
                     }
