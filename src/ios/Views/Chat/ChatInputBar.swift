@@ -321,10 +321,15 @@ private struct AttachmentChip: View {
                     .fill(Color.black.opacity(0.58))
                     .frame(width: 64, height: 64)
                 VStack(spacing: 3) {
-                    ProgressView(value: min(1.0, max(0.0, attachment.uploadProgress)))
-                        .progressViewStyle(.circular)
-                        .tint(.white)
-                        .scaleEffect(0.75)
+                    ZStack {
+                        Circle()
+                            .stroke(Color.white.opacity(0.28), lineWidth: 2.5)
+                        Circle()
+                            .trim(from: 0, to: CGFloat(min(1.0, max(0.02, attachment.uploadProgress))))
+                            .stroke(Color.white, style: StrokeStyle(lineWidth: 2.5, lineCap: .round))
+                            .rotationEffect(.degrees(-90))
+                    }
+                    .frame(width: 22, height: 22)
                     Text("\(Int((attachment.uploadProgress * 100).rounded()))%")
                         .font(.system(size: 10, weight: .bold, design: .monospaced))
                         .foregroundStyle(.white)

@@ -135,8 +135,9 @@ final class JeffFileUploadClient: NSObject, URLSessionTaskDelegate, URLSessionDa
                 JeffL10n.isPersian ? "فرمت فایل انتخاب‌شده پشتیبانی نمی‌شود." : "This file format is not supported."
             )
         }
-        let fsz = Int64((try? FileManager.default.attributesOfItem(atPath: fileURL.path)[.size] as? Int64)
-            ?? Int64((try? fileURL.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0))
+        let attrSize = (try? FileManager.default.attributesOfItem(atPath: fileURL.path)[.size] as? NSNumber)?.int64Value
+        let resSize = (try? fileURL.resourceValues(forKeys: [.fileSizeKey]).fileSize).map(Int64.init)
+        let fsz: Int64 = attrSize ?? resSize ?? 0
         if fsz <= 0 {
             throw JeffFileUploadError.unsupportedType(
                 JeffL10n.isPersian ? "فایل انتخاب‌شده خالی یا غیرقابل خواندن است." : "Selected file is empty or unreadable."
@@ -227,7 +228,9 @@ final class JeffFileUploadClient: NSObject, URLSessionTaskDelegate, URLSessionDa
         defer { try? inHandle.close() }
         let chunkSize = 256 * 1024
         while true {
-            let chunk = autoreleasepool { (try? inHandle.read(upToCount: chunkSize)) ?? nil }
+            let chunk: Data? = autoreleasepool { () -> Data? in
+                try? inHandle.read(upToCount: chunkSize)
+            }
             guard let data = chunk, !data.isEmpty else { break }
             try outHandle.write(contentsOf: data)
         }

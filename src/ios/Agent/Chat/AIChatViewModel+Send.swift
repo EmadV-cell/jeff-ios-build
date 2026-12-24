@@ -1095,7 +1095,7 @@ extension AIChatViewModel {
                 } else {
                     hasVisibleText = true
                 }
-            case .imageData:
+            case .imageData, .fileRef:
                 hasNonToolPayload = true
             case .toolUse, .toolResult:
                 continue
