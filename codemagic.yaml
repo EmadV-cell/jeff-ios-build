@@ -23,36 +23,89 @@ workflows:
         source: true
     scripts:
     - name: Inspect Xcode & install native build tools
-      script: "set -euo pipefail\nxcodebuild -version\nswift --version\nuname -m\nbrew update\nbrew install meson ninja llvm\
-        \ lld libarchive pkg-config go || true\nLLD_BIN=\"$(brew --prefix lld)/bin\"\nLLVM_BIN=\"$(brew --prefix llvm)/bin\"\
-        \nln -sf \"$LLD_BIN/ld.lld\" \"$LLVM_BIN/ld.lld\" || true\necho \"PATH=$LLD_BIN:$LLVM_BIN:$PATH\" >> \"$CM_ENV\"\n\
-        export PATH=\"$LLD_BIN:$LLVM_BIN:$PATH\"\nwhich clang && clang --version | head -n 2\nwhich ld.lld && ld.lld --version\n\
-        which go && go version\nif ! xcrun -sdk iphoneos metal --version >/dev/null 2>&1; then\n  xcodebuild -downloadComponent\
-        \ MetalToolchain || true\nfi\n"
+      script: |
+        set -euo pipefail
+        xcodebuild -version
+        swift --version
+        uname -m
+        brew untap homebrew/autoupdate 2>/dev/null || true
+        HOMEBREW_NO_AUTO_UPDATE=1 brew update || true
+        HOMEBREW_NO_AUTO_UPDATE=1 HOMEBREW_NO_INSTALL_CLEANUP=1 brew install meson ninja llvm lld libarchive pkg-config go || true
+        LLD_BIN="$(brew --prefix lld)/bin"
+        LLVM_BIN="$(brew --prefix llvm)/bin"
+        ln -sf "$LLD_BIN/ld.lld" "$LLVM_BIN/ld.lld" || true
+        echo "PATH=$LLD_BIN:$LLVM_BIN:$PATH" >> "$CM_ENV"
+        export PATH="$LLD_BIN:$LLVM_BIN:$PATH"
+        which clang && clang --version | head -n 2
+        which ld.lld && ld.lld --version
+        which go && go version
+        if ! xcrun -sdk iphoneos metal --version >/dev/null 2>&1; then
+          xcodebuild -downloadComponent MetalToolchain || true
+        fi
     - name: Build LAME & FFmpeg (if not cached)
-      script: "set -euo pipefail\nif [ ! -d deps/frameworks/FFmpeg.xcframework ] && [ ! -d deps/frameworks/FFmpeg.framework\
-        \ ] && ! ls deps/frameworks/libav*.xcframework >/dev/null 2>&1; then\n  chmod +x deps/*.sh\n  ./deps/build_lame.sh\n\
-        \  ./deps/build_ffmpeg.sh\nelse\n  echo \"[OK] FFmpeg frameworks restored from cache\"\nfi\n"
+      script: |
+        set -euo pipefail
+        if [ ! -d deps/frameworks/FFmpeg.xcframework ] && [ ! -d deps/frameworks/FFmpeg.framework ] && ! ls deps/frameworks/libav*.xcframework >/dev/null 2>&1; then
+          chmod +x deps/*.sh
+          ./deps/build_lame.sh
+          ./deps/build_ffmpeg.sh
+        else
+          echo "[OK] FFmpeg frameworks restored from cache"
+        fi
     - name: Build iSH, AOT, Alpine RootFS & Rclone XCFramework (if not cached)
-      script: "set -euo pipefail\nif [ ! -d deps/libs ] || [ -z \"$(ls -A deps/libs 2>/dev/null)\" ] || [ ! -d deps/frameworks/Rclone.xcframework\
-        \ ] || [ ! -d deps/resources ]; then\n  chmod +x deps/*.sh\n  if [ ! -d deps/ish ]; then\n    git clone --recurse-submodules\
-        \ https://github.com/OpenMinis/ish-arm64.git deps/ish\n  fi\n  ./deps/build_ish.sh\n  if [ ! -f deps/libs/libish_aot.a\
-        \ ]; then\n    ./deps/build_aot.sh\n  fi\n  ./deps/prepare_alpine_rootfs.sh\n  ./deps/build_rclone_ios.sh\nelse\n\
-        \  echo \"[OK] iSH, AOT, RootFS & Rclone restored from cache\"\nfi\n"
+      script: |
+        set -euo pipefail
+        if [ ! -d deps/libs ] || [ -z "$(ls -A deps/libs 2>/dev/null)" ] || [ ! -d deps/frameworks/Rclone.xcframework ] || [ ! -d deps/resources ]; then
+          chmod +x deps/*.sh
+          if [ ! -d deps/ish ]; then
+            git clone --recurse-submodules https://github.com/OpenMinis/ish-arm64.git deps/ish
+          fi
+          ./deps/build_ish.sh
+          if [ ! -f deps/libs/libish_aot.a ]; then
+            ./deps/build_aot.sh
+          fi
+          ./deps/prepare_alpine_rootfs.sh
+          ./deps/build_rclone_ios.sh
+        else
+          echo "[OK] iSH, AOT, RootFS & Rclone restored from cache"
+        fi
     - name: Build & Package JeffLab-iOS-Release.ipa
-      script: "set -euo pipefail\nif [ ! -f src/ios/Configs/ProviderCustomization.xcconfig ]; then\n  cp src/ios/Configs/ProviderCustomization.xcconfig.example\
-        \ src/ios/Configs/ProviderCustomization.xcconfig\nfi\nls -la deps/libs deps/frameworks deps/resources\nxcodebuild\
-        \ \\\n  -project src/ios/JeffLab.xcodeproj \\\n  -scheme JeffLab \\\n  -configuration Release \\\n  -sdk iphoneos\
-        \ \\\n  -destination 'generic/platform=iOS' \\\n  -derivedDataPath build/DerivedData \\\n  -skipPackagePluginValidation\
-        \ \\\n  -skipMacroValidation \\\n  CODE_SIGNING_ALLOWED=NO \\\n  CODE_SIGNING_REQUIRED=NO \\\n  CODE_SIGN_IDENTITY=\"\
-        \" \\\n  DEVELOPMENT_TEAM=\"\" \\\n  COMPILER_INDEX_STORE_ENABLE=NO \\\n  COPY_PHASE_STRIP=YES \\\n  STRIP_INSTALLED_PRODUCTS=YES\
-        \ \\\n  STRIP_STYLE=non-global \\\n  DEAD_CODE_STRIPPING=YES \\\n  GCC_GENERATE_DEBUGGING_SYMBOLS=NO \\\n  build\n\
-        APP_PATH=\"build/DerivedData/Build/Products/Release-iphoneos/JeffLab.app\"\ntest -d \"$APP_PATH\"\nrm -rf build/ipa_stage\n\
-        mkdir -p build/ipa_stage/Payload\ncp -R \"$APP_PATH\" build/ipa_stage/Payload/\nfind build/ipa_stage/Payload -name\
-        \ \"*.dSYM\" -exec rm -rf {} + 2>/dev/null || true\nfind build/ipa_stage/Payload \\( -name \"*.map\" -o -name \"*.bcsymbolmap\"\
-        \ -o -name \"*.swiftmodule\" -o -name \"*.swiftdoc\" -o -name \"*.md\" \\) -exec rm -rf {} + 2>/dev/null || true\n\
-        if [ -f \"build/ipa_stage/Payload/JeffLab.app/JeffLab\" ]; then xcrun strip -x -S \"build/ipa_stage/Payload/JeffLab.app/JeffLab\"\
-        \ || true; fi\n(cd build/ipa_stage && zip -qry ../JeffLab-iOS-Release.ipa Payload)\nls -lh build/JeffLab-iOS-Release.ipa\n"
+      script: |
+        set -euo pipefail
+        if [ ! -f src/ios/Configs/ProviderCustomization.xcconfig ]; then
+          cp src/ios/Configs/ProviderCustomization.xcconfig.example src/ios/Configs/ProviderCustomization.xcconfig
+        fi
+        ls -la deps/libs deps/frameworks deps/resources
+        xcodebuild \
+          -project src/ios/JeffLab.xcodeproj \
+          -scheme JeffLab \
+          -configuration Release \
+          -sdk iphoneos \
+          -destination 'generic/platform=iOS' \
+          -derivedDataPath build/DerivedData \
+          -skipPackagePluginValidation \
+          -skipMacroValidation \
+          CODE_SIGNING_ALLOWED=NO \
+          CODE_SIGNING_REQUIRED=NO \
+          CODE_SIGN_IDENTITY="" \
+          DEVELOPMENT_TEAM="" \
+          COMPILER_INDEX_STORE_ENABLE=NO \
+          COPY_PHASE_STRIP=YES \
+          STRIP_INSTALLED_PRODUCTS=YES \
+          STRIP_STYLE=non-global \
+          DEAD_CODE_STRIPPING=YES \
+          GCC_GENERATE_DEBUGGING_SYMBOLS=NO \
+          build
+        APP_PATH="build/DerivedData/Build/Products/Release-iphoneos/JeffLab.app"
+        test -d "$APP_PATH"
+        rm -rf build/ipa_stage
+        mkdir -p build/ipa_stage/Payload
+        cp -R "$APP_PATH" build/ipa_stage/Payload/
+        find build/ipa_stage/Payload -name "*.dSYM" -exec rm -rf {} + 2>/dev/null || true
+        find build/ipa_stage/Payload \( -name "*.map" -o -name "*.bcsymbolmap" -o -name "*.swiftmodule" -o -name "*.swiftdoc" -o -name "*.md" \) -exec rm -rf {} + 2>/dev/null || true
+        if [ -f "build/ipa_stage/Payload/JeffLab.app/JeffLab" ]; then xcrun strip -x -S "build/ipa_stage/Payload/JeffLab.app/JeffLab" || true; fi
+        (cd build/ipa_stage && zip -qry ../JeffLab-iOS-Release.ipa Payload)
+        ls -lh build/JeffLab-iOS-Release.ipa
     artifacts:
     - build/JeffLab-iOS-Release.ipa
     when:
