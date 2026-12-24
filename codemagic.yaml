@@ -70,46 +70,16 @@ workflows:
           echo "[OK] iSH, AOT, RootFS & Rclone restored from cache"
         fi
     - name: Build & Package JeffLab-iOS-Release.ipa
-      script: |-
+      script: |
         set -euo pipefail
         if [ ! -f src/ios/Configs/ProviderCustomization.xcconfig ]; then
           cp src/ios/Configs/ProviderCustomization.xcconfig.example src/ios/Configs/ProviderCustomization.xcconfig
         fi
         ls -la deps/libs deps/frameworks deps/resources
         mkdir -p build
-        set +e
-        xcodebuild \
-                    -project src/ios/JeffLab.xcodeproj \
-                    -scheme JeffLab \
-                    -configuration Release \
-                    -sdk iphoneos \
-                    -destination 'generic/platform=iOS' \
-                    -derivedDataPath build/DerivedData \
-                    -skipPackagePluginValidation \
-                    -skipMacroValidation \
-                    CODE_SIGNING_ALLOWED=NO \
-                    CODE_SIGNING_REQUIRED=NO \
-                    CODE_SIGN_IDENTITY="" \
-                    DEVELOPMENT_TEAM="" \
-                    COMPILER_INDEX_STORE_ENABLE=NO \
-                    COPY_PHASE_STRIP=YES \
-                    STRIP_INSTALLED_PRODUCTS=YES \
-                    STRIP_STYLE=non-global \
-                    DEAD_CODE_STRIPPING=YES \
-                    GCC_GENERATE_DEBUGGING_SYMBOLS=NO \
-                    build
 
-              - name: Package JeffLab-iOS-Release.ipa
-                run: |
-                  set -euo pipefail > build/xcodebuild.log 2>&1
-        XC_STATUS=$?
-        set -e
-        if [ "$XC_STATUS" -ne 0 ]; then
-          echo "=== XCODEBUILD FAILED (last 120 lines) ==="
-          tail -n 120 build/xcodebuild.log
-          exit "$XC_STATUS"
-        fi
-        tail -n 25 build/xcodebuild.log
+        xcodebuild   -project src/ios/JeffLab.xcodeproj   -scheme JeffLab   -configuration Release   -sdk iphoneos   -destination 'generic/platform=iOS'   -derivedDataPath build/DerivedData   -skipPackagePluginValidation   -skipMacroValidation   CODE_SIGNING_ALLOWED=NO   CODE_SIGNING_REQUIRED=NO   CODE_SIGN_IDENTITY=""   DEVELOPMENT_TEAM=""   COMPILER_INDEX_STORE_ENABLE=NO   COPY_PHASE_STRIP=YES   STRIP_INSTALLED_PRODUCTS=YES   STRIP_STYLE=non-global   DEAD_CODE_STRIPPING=YES   GCC_GENERATE_DEBUGGING_SYMBOLS=NO   build
+
         APP_PATH="build/DerivedData/Build/Products/Release-iphoneos/JeffLab.app"
         test -d "$APP_PATH"
         rm -rf build/ipa_stage
